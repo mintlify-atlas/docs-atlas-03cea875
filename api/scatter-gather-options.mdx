@@ -38,12 +38,12 @@ MVC services must be registered (e.g., `services.AddControllers()`) before this 
 ### CustomAggregator
 
 ```csharp
-public Type? CustomAggregator { get; set; }
+public Type CustomAggregator { get; set; }
 ```
 
 When set, the aggregator used to combine gatherer results is resolved from DI using this type rather than the built-in `DefaultAggregator`. The type must implement `IAggregator` and must be registered in the service collection; setting a type that does not implement `IAggregator` throws `InvalidOperationException` immediately.
 
-<ParamField path="CustomAggregator" type="Type?" optional>
+<ParamField path="CustomAggregator" type="Type" optional>
   A `Type` that implements `IAggregator`. The type must be registered in DI (e.g.,
   via `services.AddTransient<MyAggregator>()`). `null` uses the default aggregator.
 </ParamField>
@@ -130,7 +130,7 @@ app.MapScatterGather("api/scatter-gather", new ScatterGatherOptions
 public static IReadOnlyList<IEndpointConventionBuilder> MapScatterGather(
     this IEndpointRouteBuilder builder,
     IConfiguration configuration,
-    Action<string, ScatterGatherOptions>? customize = null)
+    Action<string, ScatterGatherOptions> customize = null)
 ```
 
 Reads every child section from `configuration`, creates a `ScatterGatherOptions` for each one, and calls the code-first overload to register a `GET` endpoint per route. Requires `AddScatterGather` to have been called during service registration so that `ScatterGatherConfiguration` is available in DI.
@@ -143,7 +143,7 @@ Reads every child section from `configuration`, creates a `ScatterGatherOptions`
   `builder.Configuration.GetSection("ScatterGather")` when the array is nested
   under a `"ScatterGather"` key.
 </ParamField>
-<ParamField path="customize" type="Action<string, ScatterGatherOptions>?" optional>
+<ParamField path="customize" type="Action<string, ScatterGatherOptions>" optional>
   Optional callback invoked for each route after its `ScatterGatherOptions` is
   built from configuration but before the endpoint is registered. The first
   argument is the route template string; the second is the mutable options object.

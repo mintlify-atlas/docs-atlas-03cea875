@@ -28,7 +28,7 @@ The `AssemblyScanner` instance is exposed as the `AssemblyScanner` property on `
 ### IsEnabled
 
 ```csharp
-public bool IsEnabled { get; private set; }
+public bool IsEnabled { get; }
 ```
 
 `true` when the scanner will run at startup (the default); `false` after `Disable()` has been called. Read-only from outside the class — use `Disable()` to change the value.

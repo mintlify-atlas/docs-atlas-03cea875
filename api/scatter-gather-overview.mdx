@@ -24,7 +24,7 @@ Static class in the `ServiceComposer.AspNetCore` namespace.
 ```csharp
 public static IServiceCollection AddScatterGather(
     this IServiceCollection services,
-    Action<ScatterGatherConfiguration>? configure = null)
+    Action<ScatterGatherConfiguration> configure = null)
 ```
 
 Registers the Scatter/Gather infrastructure in the DI container. Internally, this creates a `ScatterGatherConfiguration` instance, pre-registers the built-in `"http"` gatherer factory (which produces `HttpGatherer` instances), optionally invokes the `configure` callback so you can add custom gatherer factories, and registers the configuration as a singleton.

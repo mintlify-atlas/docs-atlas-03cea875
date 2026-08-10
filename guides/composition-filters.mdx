@@ -1,7 +1,7 @@
 ---
 title: "Intercept Specific Handlers with Composition Request Filters"
 sidebarTitle: "Composition Filters"
-description: "Learn how composition request filters let you intercept and short-circuit individual composition handlers, keeping cross-cutting logic co-located and handler-specific."
+description: "Learn how composition request filters intercept individual handlers to apply handler-specific logic without affecting the rest of the composition pipeline."
 ---
 
 Composition request filters sit directly in front of the individual composition handlers they are configured to intercept. Unlike endpoint filters — which run before the entire composition pipeline for every HTTP request — a composition filter is invoked only when its associated handler is about to execute. This makes them ideal for handler-specific concerns such as per-handler authorization checks, input validation, or logging that should only apply to one particular handler type, even when several handlers share the same route.
@@ -34,7 +34,7 @@ public abstract class CompositionRequestFilterAttribute : Attribute, ICompositio
 }
 ```
 
-Both forms receive a `CompositionRequestFilterContext` (providing access to the current `HttpContext` and the handler instance) and a `CompositionRequestFilterDelegate` representing the next step in the filter pipeline. Your implementation **must call `next(context)`** to continue execution; omitting the call short-circuits the handler.
+Both forms receive a `CompositionRequestFilterContext` (providing access to the current `HttpContext` via its `HttpContext` property) and a `CompositionRequestFilterDelegate` representing the next step in the filter pipeline. Your implementation **must call `next(context)`** to continue execution; omitting the call short-circuits the handler.
 
 ## Defining a filter as an attribute
 

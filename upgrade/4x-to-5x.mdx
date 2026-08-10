@@ -15,12 +15,12 @@ Version 5.0.0 is a focused release that updates the supported target framework. 
   <Step title="Update your project target framework to .NET 10">
     In your `.csproj` file, change the `TargetFramework` (or `TargetFrameworks`) element to `net10.0`:
 
-    ```csharp
-    // Before (example)
-    // <TargetFramework>net8.0</TargetFramework>
+    ```xml
+    <!-- Before (example) -->
+    <!-- <TargetFramework>net8.0</TargetFramework> -->
 
-    // After
-    // <TargetFramework>net10.0</TargetFramework>
+    <!-- After -->
+    <TargetFramework>net10.0</TargetFramework>
     ```
 
     <Note>
@@ -31,9 +31,8 @@ Version 5.0.0 is a focused release that updates the supported target framework. 
   <Step title="Update the ServiceComposer.AspNetCore NuGet package">
     Update your package reference to v5.0.0 or later:
 
-    ```csharp
-    // In your .csproj
-    // <PackageReference Include="ServiceComposer.AspNetCore" Version="5.0.0" />
+    ```xml
+    <PackageReference Include="ServiceComposer.AspNetCore" Version="5.0.0" />
     ```
 
     Run a package restore and verify there are no remaining compatibility warnings.

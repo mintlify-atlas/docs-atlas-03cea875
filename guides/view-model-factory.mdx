@@ -123,7 +123,21 @@ public class DefaultViewModelFactory : IViewModelFactory
 }
 ```
 
-Like endpoint-scoped factories, global factories are discovered by assembly scanning and registered in DI automatically. Only one global factory per application is supported.
+Like endpoint-scoped factories, global factories are discovered by assembly scanning and registered in DI automatically. Only one global `IViewModelFactory` per application is supported — attempting to register a second one throws a `NotSupportedException`.
+
+## Manual factory registration
+
+Assembly scanning handles registration automatically, but you can also register factories explicitly through `ViewModelCompositionOptions` when you need more control (for example, when disabling the scanner or configuring from tests):
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.RegisterEndpointScopedViewModelFactory<ProductViewModelFactory>();
+    options.RegisterGlobalViewModelFactory<DefaultViewModelFactory>();
+});
+```
+
+`RegisterEndpointScopedViewModelFactory<T>()` accepts any `T` that implements `IEndpointScopedViewModelFactory`. `RegisterGlobalViewModelFactory<T>()` accepts any `T` that implements `IViewModelFactory` — but not `IEndpointScopedViewModelFactory`; endpoint-scoped factories must always be registered through their own method.
 
 ## Interface contracts
 

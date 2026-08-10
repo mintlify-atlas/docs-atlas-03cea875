@@ -101,6 +101,20 @@ Version 2.0.0 is a significant release that modernises ServiceComposer's integra
     ```
   </Step>
 
+  <Step title="Update IViewModelPreviewHandler implementations">
+    In v2.0.0, `IViewModelPreviewHandler` exposes a single `Preview(HttpRequest httpRequest)` overload. Ensure any implementation matches this signature:
+
+    ```csharp
+    public class ViewModelPreviewHandler : IViewModelPreviewHandler
+    {
+        public Task Preview(HttpRequest httpRequest)
+        {
+            return Task.CompletedTask;
+        }
+    }
+    ```
+  </Step>
+
   <Step title="Enable write support (POST, PUT, PATCH, DELETE)">
     By default, ServiceComposer v2.0.0 responds only to HTTP `GET` requests. To handle write requests, opt in via configuration:
 

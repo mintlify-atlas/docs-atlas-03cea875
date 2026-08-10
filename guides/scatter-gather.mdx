@@ -1,7 +1,7 @@
 ---
 title: "Fan-Out HTTP Requests and Merge Results with Scatter/Gather"
 sidebarTitle: "Scatter/Gather"
-description: "Learn how ServiceComposer's scatter/gather feature fans out parallel HTTP requests to multiple downstream services and merges their responses into one composed reply."
+description: "Learn how ServiceComposer fans out parallel HTTP requests to multiple downstream services and merges their responses into a single composed reply."
 ---
 
 Scatter/gather is a ServiceComposer pattern for aggregating data from multiple downstream HTTP services in parallel. When an incoming request arrives at a scatter/gather endpoint, ServiceComposer fans out — "scatters" — one HTTP request per configured gatherer, waits for all responses concurrently, then merges — "gathers" — the results into a single composed response returned to the original caller.
@@ -155,7 +155,7 @@ app.MapScatterGather(template: "api/scatter-gather", new ScatterGatherOptions()
 });
 ```
 
-`IgnoreDownstreamRequestErrors` applies to all error conditions for that gatherer: HTTP error status codes, network timeouts, and any other exception thrown by the downstream call. It does not affect other gatherers on the same route.
+`IgnoreDownstreamRequestErrors` catches `HttpRequestException`, which covers HTTP error status codes (thrown by `EnsureSuccessStatusCode`) and network-level failures reported by `HttpClient`. It does **not** catch other exception types such as `TaskCanceledException` (request timeout or cancellation). It does not affect other gatherers on the same route.
 
 ## Custom gatherers
 

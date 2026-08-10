@@ -1,7 +1,7 @@
 ---
 title: "Secure Composition Endpoints with ASP.NET Core Auth"
 sidebarTitle: "Auth & Authorization"
-description: "Learn how ServiceComposer integrates with standard ASP.NET Core authentication and authorization so you can protect composed routes without any extra configuration."
+description: "Learn how ServiceComposer uses standard ASP.NET Core auth middleware and attributes to protect composed routes with no framework-specific configuration."
 ---
 
 ServiceComposer registers its composition endpoints directly in ASP.NET Core's endpoint routing system. This means the full suite of standard ASP.NET Core authentication and authorization metadata — `[Authorize]`, `[AllowAnonymous]`, policy-based attributes, and custom requirement attributes — works on composition handlers exactly as it does on MVC controllers or Razor Pages. No special ServiceComposer configuration is required.

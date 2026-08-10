@@ -1,7 +1,7 @@
 ---
 title: "Model Binding in ServiceComposer Composition Handlers"
 sidebarTitle: "Model Binding"
-description: "Bind request body, route values, query strings, and form data in composition handlers using raw access, Bind<T>, TryBind<T>, or declarative Bind* attributes."
+description: "Bind request body, route values, query strings, and form data in composition handlers using raw access, Bind<T>, TryBind<T>, or declarative attributes."
 ---
 
 Composition handlers receive the full `HttpRequest` object and can access incoming data in several ways — from reading the raw request body as a stream, to leveraging ASP.NET Core's model binding infrastructure for strongly typed binding. ServiceComposer also provides declarative `Bind*` attributes that let you declare what you need without writing imperative binding code, and an experimental named-arguments API for retrieving bound values from the composition context.
@@ -19,7 +19,7 @@ The simplest approach is to read directly from the `HttpRequest`. This requires 
     public async Task Handle(HttpRequest request)
     {
         request.Body.Position = 0;
-        using var reader = new StreamReader(request.Body, Encoding.UTF8, leaveOpen: true);
+        using var reader = new StreamReader(request.Body, Encoding.UTF8, leaveOpen: true );
         var body = await reader.ReadToEndAsync();
         var content = JsonNode.Parse(body);
 

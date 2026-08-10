@@ -1,7 +1,7 @@
 ---
-title: "Coordinating Handlers with Composition Events"
+title: "Handler Coordination with ServiceComposer Composition Events"
 sidebarTitle: "Events"
-description: "Use in-process composition events to coordinate between handlers during a request, enabling list composition and other cross-handler communication patterns."
+description: "Use in-process composition events to coordinate between handlers during a request, enabling list composition and cross-handler communication patterns."
 ---
 
 Composition handlers run independently and are deliberately designed to be unaware of each other. However, some scenarios require coordination — the most common being the composition of lists. When building a page that shows a list of products, one handler might supply identifiers while another needs to enrich each item with additional data. Events provide a lightweight, in-process signalling mechanism that keeps handlers decoupled while still allowing them to react to each other's output.
@@ -81,9 +81,14 @@ ServiceComposer provides two subscription APIs with different scopes.
 
 ## Interface contracts
 
-The `ICompositionEventsSubscriber` and `ICompositionEventsPublisher` interfaces are:
+The three interfaces involved in event-based coordination are:
 
 ```csharp
+public interface ICompositionEventsHandler<in TEvent>
+{
+    Task Handle(TEvent @event, HttpRequest request);
+}
+
 public interface ICompositionEventsSubscriber
 {
     void Subscribe(ICompositionEventsPublisher publisher);

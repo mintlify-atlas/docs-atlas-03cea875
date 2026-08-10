@@ -1,7 +1,7 @@
 ---
 title: "Writing Thread-Safe Composition Handlers in ServiceComposer"
 sidebarTitle: "Thread Safety"
-description: "Understand how parallel handler execution works, which shared resources need protection, and how to safely use scoped dependencies across concurrent composition handlers."
+description: "Understand how parallel handler execution works in ServiceComposer, which shared resources need protection, and how to safely use scoped dependencies."
 ---
 
 ServiceComposer executes all composition handlers registered for a given request **concurrently** using `Task.WhenAll`. Understanding this execution model is essential for writing handlers that are both correct and efficient, particularly when those handlers share state or depend on services that are not safe for concurrent use.

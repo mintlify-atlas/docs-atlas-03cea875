@@ -1,5 +1,5 @@
 ---
-title: "Writing Composition Handlers in ServiceComposer"
+title: "Writing Composition Handlers in ServiceComposer Gateway"
 sidebarTitle: "Composition Handlers"
 description: "Learn how to implement ICompositionRequestsHandler, route HTTP requests to multiple parallel handlers, and write data to the shared view model."
 ---
@@ -129,7 +129,7 @@ Contract-less handlers let you write composition logic using familiar controller
 class SampleCompositionHandler
 {
     [HttpGet("/sample/{id}")]
-    public Task SampleMethod(int id, [FromQuery(Name = "c")] string aValue, [FromBody] ComplexType ct)
+    public Task SampleMethod(int id, [FromQuery(Name = "c")]string aValue, [FromBody]ComplexType ct)
     {
         return Task.CompletedTask;
     }

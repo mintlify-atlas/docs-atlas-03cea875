@@ -123,7 +123,7 @@ Setting `Response.StatusCode` directly is appropriate only when you are in a non
 
 ## Handling composition exceptions with ICompositionErrorsHandler
 
-`ICompositionErrorsHandler` is a composition hook that fires when an unhandled exception escapes from any handler during the composition pipeline. Implement it to log the error, return a fallback response, or perform cleanup:
+`ICompositionErrorsHandler` is a composition hook that fires when an unhandled exception escapes from any handler during the composition pipeline. Implement it to log the error, set a fallback action result, or perform cleanup:
 
 ```csharp
 public interface ICompositionErrorsHandler
@@ -132,17 +132,18 @@ public interface ICompositionErrorsHandler
 }
 ```
 
-Register your implementation in DI so ServiceComposer can discover it:
+ServiceComposer discovers `ICompositionErrorsHandler` by inspecting the composition handlers already registered for the matched endpoint. A class participates in error handling only if it is also registered as a composition component — for example, by implementing `ICompositionRequestsHandler` alongside `ICompositionErrorsHandler`:
 
 ```csharp
-builder.Services.AddTransient<ICompositionErrorsHandler, MyErrorHandler>();
-```
-
-<Accordion title="Example error handler implementation">
-
-```csharp
-public class MyErrorHandler : ICompositionErrorsHandler
+public class SampleHandlerWithErrorHandling : ICompositionRequestsHandler, ICompositionErrorsHandler
 {
+    [HttpGet("/sample/{id}")]
+    public Task Handle(HttpRequest request)
+    {
+        // normal composition logic
+        return Task.CompletedTask;
+    }
+
     public Task OnRequestError(HttpRequest request, Exception ex)
     {
         request.SetActionResult(new ObjectResult(new ProblemDetails
@@ -160,7 +161,11 @@ public class MyErrorHandler : ICompositionErrorsHandler
 }
 ```
 
-</Accordion>
+Because the class already implements `ICompositionRequestsHandler`, the assembly scanner picks it up automatically — no additional DI registration is needed.
+
+<Warning>
+  `OnRequestError` is called inside the composition pipeline's exception handler, which re-throws the exception after invoking all error handlers. Action results set inside `OnRequestError` are written to the response before the exception propagates, so they will be honoured by the MVC output formatter pipeline.
+</Warning>
 
 <Tip>
   `ICompositionErrorsHandler` is your safety net for unexpected failures. For **expected** error conditions such as validation failures or missing resources, use `SetActionResult` directly inside the handler where the condition is detected.

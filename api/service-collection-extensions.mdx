@@ -19,7 +19,7 @@ Static class in the `ServiceComposer.AspNetCore` namespace.
 ```csharp
 public static void AddViewModelComposition(
     this IServiceCollection services,
-    IConfiguration? configuration = null)
+    IConfiguration configuration = null)
 ```
 
 Registers the ViewModel Composition pipeline with all default settings. The assembly scanner is enabled and will auto-discover composition handlers on startup.
@@ -39,7 +39,7 @@ Registers the ViewModel Composition pipeline with all default settings. The asse
 public static void AddViewModelComposition(
     this IServiceCollection services,
     Action<ViewModelCompositionOptions> config,
-    IConfiguration? configuration = null)
+    IConfiguration configuration = null)
 ```
 
 Registers the pipeline and immediately invokes `config` with a `ViewModelCompositionOptions` instance, allowing fine-grained control over assembly scanning, serialization, write support, and handler registration.

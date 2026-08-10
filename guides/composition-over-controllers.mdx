@@ -1,7 +1,7 @@
 ---
 title: "Add ViewModel Composition to Existing MVC Controllers"
 sidebarTitle: "Over Controllers"
-description: "Learn how to enable composition over controllers so ServiceComposer handlers can enrich MVC controller responses without replacing or rewriting your existing controller code."
+description: "Learn how to add composition over controllers so ServiceComposer handlers can enrich MVC responses without replacing or rewriting existing controller code."
 ---
 
 Composition over controllers lets you add ViewModel Composition to an existing ASP.NET Core MVC application without introducing a separate composition gateway or replacing your existing controllers. When enabled, ServiceComposer injects an MVC filter that intercepts every controller invocation. If a route matches both a regular controller action and one or more composition handlers, ServiceComposer invokes the matching handlers **after** the controller executes and **before** the view is rendered — giving handlers the opportunity to enrich the view model produced by the controller.
@@ -53,7 +53,14 @@ Composition over controllers supports both handler styles:
 
 ## Route matching
 
-ServiceComposer matches composition handlers to controller routes using the same route template system. Routes are matched case-insensitively by default. If your application requires case-sensitive matching, you can configure this through the composition options.
+ServiceComposer matches composition handlers to controller routes using the same route template system. Routes are matched case-insensitively by default. To opt out of case-insensitive matching, pass `useCaseInsensitiveRouteMatching: false` to `EnableCompositionOverControllers`:
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.EnableCompositionOverControllers(useCaseInsensitiveRouteMatching: false);
+});
+```
 
 <Tip>
   Because ServiceComposer relies on ASP.NET Core's endpoint routing to match handlers to routes, any route constraints or defaults defined on the controller action are respected during handler matching.

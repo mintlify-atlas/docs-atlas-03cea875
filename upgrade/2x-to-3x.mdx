@@ -91,7 +91,7 @@ Version 3.0.0 finalises the migration to attribute-routing-based composition and
     ```csharp
     public class ViewModelPreviewHandler : IViewModelPreviewHandler
     {
-        public Task Preview(HttpRequest request)
+        public Task Preview(HttpRequest httpRequest)
         {
             return Task.CompletedTask;
         }

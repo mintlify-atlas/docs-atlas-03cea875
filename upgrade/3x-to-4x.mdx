@@ -27,20 +27,19 @@ Version 4.0.0 removes the dependency on `Newtonsoft.Json` and replaces it with t
   </Step>
 
   <Step title="Update custom serialization options">
-    If you were using `UseCustomJsonSerializerSettings` to supply a `JsonSerializerSettings` instance (Newtonsoft), update the call to supply a `JsonSerializerOptions` instance (System.Text.Json) instead:
+    If you were using `UseCustomJsonSerializerSettings` to supply a `JsonSerializerSettings` instance (Newtonsoft), update the call to supply a `Func<HttpRequest, JsonSerializerOptions>` factory (System.Text.Json) instead. The method is accessed via `options.ResponseSerialization`:
 
     ```csharp
-    public void ConfigureServices(IServiceCollection services)
+    builder.Services.AddViewModelComposition(options =>
     {
-        services.AddViewModelComposition(options =>
+        options.ResponseSerialization.UseCustomJsonSerializerSettings(_ =>
         {
-            options.UseCustomJsonSerializerSettings(new System.Text.Json.JsonSerializerOptions
+            return new JsonSerializerOptions()
             {
-                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
-                WriteIndented = false
-            });
+                // customize options as needed
+            };
         });
-    }
+    });
     ```
   </Step>
 

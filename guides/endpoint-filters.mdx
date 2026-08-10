@@ -1,7 +1,7 @@
 ---
 title: "Intercept All Composition Requests with Endpoint Filters"
 sidebarTitle: "Endpoint Filters"
-description: "Learn how to use ASP.NET Core endpoint filters with ServiceComposer to run cross-cutting logic before and after the full composition pipeline on every request."
+description: "Learn how to attach ASP.NET Core endpoint filters to ServiceComposer endpoints to run cross-cutting logic before and after the composition pipeline."
 ---
 
 Endpoint filters intercept every incoming HTTP request before the composition pipeline begins. They sit at the outermost layer of a composition endpoint, running before any composition handler is invoked — making them the right tool for cross-cutting concerns such as request logging, timing measurements, rate limiting, or coarse-grained validation that should apply to all handlers on the route.
