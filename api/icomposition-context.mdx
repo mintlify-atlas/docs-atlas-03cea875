@@ -1,0 +1,209 @@
+---
+title: "ICompositionContext Interface Reference"
+sidebarTitle: "ICompositionContext"
+description: "Per-request context object for ServiceComposer.AspNetCore. Raise events, read a unique RequestId, and access bound model arguments during composition."
+---
+
+`ICompositionContext` is the central coordination object for a single composition request. It exposes the ability to raise events — which fan out to all interested subscribers and handlers — and a stable `RequestId` that identifies the in-flight composition. It is available to every handler, subscriber, and filter through the `request.GetCompositionContext()` extension method.
+
+An experimental API (`GetArguments`) is also available on `ICompositionContext`. It allows handlers and subscribers to inspect the model-binding arguments that were bound to them by the framework, enabling richer runtime introspection without relying on reflection.
+
+## Namespace
+
+`ServiceComposer.AspNetCore`
+
+## Interface definition
+
+```csharp
+#nullable enable
+public interface ICompositionContext
+{
+    string RequestId { get; }
+
+    Task RaiseEvent<TEvent>(TEvent @event);
+
+    [Experimental("SC0001")]
+    IList<ModelBindingArgument>? GetArguments(ICompositionRequestsHandler owner);
+
+    [Experimental("SC0001")]
+    IList<ModelBindingArgument>? GetArguments(ICompositionEventsSubscriber owner);
+
+    [Experimental("SC0001")]
+    IList<ModelBindingArgument>? GetArguments<T>(ICompositionEventsHandler<T> owner);
+}
+```
+
+## Obtaining the context
+
+Call the `GetCompositionContext()` extension method on the current `HttpRequest`:
+
+```csharp
+var context = request.GetCompositionContext();
+```
+
+This method is defined on `HttpRequestExtensions` in the `ServiceComposer.AspNetCore` namespace.
+
+## Properties
+
+### RequestId
+
+<ResponseField name="RequestId" type="string">
+  A unique identifier assigned to the current composition request. The same value is emitted in the `composed-request-id` response header, making it easy to correlate log entries across multiple handlers that run in parallel.
+</ResponseField>
+
+## Methods
+
+### RaiseEvent&lt;TEvent&gt;
+
+Raises an event and delivers it to every `ICompositionEventsHandler<TEvent>` and every `ICompositionEventsSubscriber` that has subscribed to `TEvent` on the current route.
+
+<ParamField path="event" type="TEvent" required>
+  The event instance to raise. The runtime type must match the type argument used in `ICompositionEventsHandler<TEvent>` and `publisher.Subscribe<TEvent>`.
+</ParamField>
+
+**Returns** `Task` — completes when all event handlers have finished processing.
+
+### GetArguments (ICompositionRequestsHandler) — Experimental SC0001
+
+<Warning>
+  This method is decorated with `[Experimental("SC0001")]`. You must suppress diagnostic `SC0001` to call it without a compiler warning. See the [model-binding documentation](https://github.com/ServiceComposer/ServiceComposer.AspNetCore/blob/master/docs/model-binding.md#named-arguments-experimental-api) for details.
+</Warning>
+
+Returns the list of model-binding arguments that were bound to the specified `ICompositionRequestsHandler` for the current request.
+
+<ParamField path="owner" type="ICompositionRequestsHandler" required>
+  The handler instance whose bound arguments to retrieve. Pass `this` when called from inside the handler.
+</ParamField>
+
+**Returns** `IList<ModelBindingArgument>?` — the list of bound arguments, or `null` if no arguments were bound.
+
+### GetArguments (ICompositionEventsSubscriber) — Experimental SC0001
+
+Returns the model-binding arguments bound to the specified `ICompositionEventsSubscriber`.
+
+<ParamField path="owner" type="ICompositionEventsSubscriber" required>
+  The subscriber instance whose bound arguments to retrieve.
+</ParamField>
+
+**Returns** `IList<ModelBindingArgument>?`
+
+### GetArguments&lt;T&gt; (ICompositionEventsHandler) — Experimental SC0001
+
+Returns the model-binding arguments bound to the specified `ICompositionEventsHandler<T>`.
+
+<ParamField path="owner" type="ICompositionEventsHandler&lt;T&gt;" required>
+  The event handler instance whose bound arguments to retrieve.
+</ParamField>
+
+**Returns** `IList<ModelBindingArgument>?`
+
+## ModelBindingArgument
+
+`ModelBindingArgument` carries metadata about a single bound argument.
+
+```csharp
+public class ModelBindingArgument
+{
+    public ModelBindingArgument(string name, object? value, BindingSource bindingSource) { }
+
+    public string Name { get; }
+    public object? Value { get; }
+    public BindingSource BindingSource { get; }
+}
+```
+
+<ResponseField name="Name" type="string">
+  The name of the bound argument, matching the parameter or attribute name declared on the handler.
+</ResponseField>
+
+<ResponseField name="Value" type="object?">
+  The bound value. May be `null` if the source did not provide a value.
+</ResponseField>
+
+<ResponseField name="BindingSource" type="BindingSource">
+  The ASP.NET Core `BindingSource` that provided the value (e.g. `BindingSource.Route`, `BindingSource.Query`, `BindingSource.Body`).
+</ResponseField>
+
+## ModelBindingArgumentExtensions
+
+A set of extension methods on `IList<ModelBindingArgument>?` that simplify typed argument retrieval:
+
+```csharp
+public static class ModelBindingArgumentExtensions
+{
+    // Returns the single argument's value cast to TArgument
+    public static TArgument? Argument<TArgument>(
+        this IList<ModelBindingArgument>? arguments);
+
+    // Returns the argument matching the given name
+    public static TArgument? Argument<TArgument>(
+        this IList<ModelBindingArgument>? arguments, string name);
+
+    // Returns the argument matching the given BindingSource
+    public static TArgument? Argument<TArgument>(
+        this IList<ModelBindingArgument>? arguments, BindingSource bindingSource);
+
+    // Returns the argument matching both name and BindingSource
+    public static TArgument? Argument<TArgument>(
+        this IList<ModelBindingArgument>? arguments, string name, BindingSource bindingSource);
+}
+```
+
+All overloads return `default(TArgument)` when no matching argument exists.
+
+## Usage example
+
+The example below shows a handler that raises an event and then uses the experimental `GetArguments` API to access a route-bound product ID.
+
+```csharp
+using System.Threading.Tasks;
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using ServiceComposer.AspNetCore;
+
+public class ProductHandler : ICompositionRequestsHandler
+{
+    [HttpGet("/product/{id}")]
+    [BindFromRoute<string>("id")]
+    [SuppressMessage("Usage", "SC0001")]
+    public async Task Handle(HttpRequest request)
+    {
+        var context = request.GetCompositionContext();
+
+        // Access the unique request identifier
+        var requestId = context.RequestId;
+
+        // Retrieve route-bound arguments (experimental)
+        var args = context.GetArguments(this);
+        var productId = args.Argument<string>("id");
+
+        var vm = request.GetComposedResponseModel();
+        vm.ProductId = productId;
+        vm.RequestId = requestId;
+
+        // Raise an event for other handlers/subscribers to react to
+        await context.RaiseEvent(new ProductRequested(productId));
+    }
+}
+
+public record ProductRequested(string ProductId);
+```
+
+A subscriber on the same route reacts to `ProductRequested`:
+
+```csharp
+public class InventorySubscriber : ICompositionEventsSubscriber
+{
+    [HttpGet("/product/{id}")]
+    public void Subscribe(ICompositionEventsPublisher publisher)
+    {
+        publisher.Subscribe<ProductRequested>((@event, request) =>
+        {
+            var vm = request.GetComposedResponseModel();
+            vm.StockLevel = 42; // fetch from inventory service
+            return Task.CompletedTask;
+        });
+    }
+}
+```

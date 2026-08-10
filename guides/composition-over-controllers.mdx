@@ -1,0 +1,78 @@
+---
+title: "Add ViewModel Composition to Existing MVC Controllers"
+sidebarTitle: "Over Controllers"
+description: "Learn how to enable composition over controllers so ServiceComposer handlers can enrich MVC controller responses without replacing or rewriting your existing controller code."
+---
+
+Composition over controllers lets you add ViewModel Composition to an existing ASP.NET Core MVC application without introducing a separate composition gateway or replacing your existing controllers. When enabled, ServiceComposer injects an MVC filter that intercepts every controller invocation. If a route matches both a regular controller action and one or more composition handlers, ServiceComposer invokes the matching handlers **after** the controller executes and **before** the view is rendered — giving handlers the opportunity to enrich the view model produced by the controller.
+
+This technique is particularly useful when migrating a monolithic MVC application toward a services-based architecture incrementally, or when you want to use Razor as a templating engine while sourcing parts of the view model from independent services.
+
+## Enabling composition over controllers
+
+Call `EnableCompositionOverControllers()` inside your `AddViewModelComposition` options callback:
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.EnableCompositionOverControllers();
+});
+```
+
+Once enabled, ServiceComposer registers a global MVC filter. No further configuration is needed on the controller side — existing controllers continue to work exactly as before.
+
+## How it works
+
+<Steps>
+  <Step title="Request arrives">
+    An incoming HTTP request is matched by ASP.NET Core's routing system to a controller action as normal.
+  </Step>
+  <Step title="Controller executes">
+    The controller action runs and produces its view model, populating `ViewData`, `ViewBag`, or a strongly typed model.
+  </Step>
+  <Step title="Composition handlers run">
+    If the resolved route also matches one or more ServiceComposer composition handlers, those handlers are invoked in parallel. Each handler can read from and write to the composed view model, adding properties sourced from downstream services.
+  </Step>
+  <Step title="View renders">
+    The enriched view model is passed to the Razor view (or whichever view engine is configured), which renders the final response.
+  </Step>
+</Steps>
+
+## Supported handler types
+
+Composition over controllers supports both handler styles:
+
+<CardGroup cols={2}>
+  <Card title="ICompositionRequestsHandler" icon="code">
+    Standard composition handlers that implement the `ICompositionRequestsHandler` interface, including full model binding support.
+  </Card>
+  <Card title="Contract-less handlers" icon="puzzle-piece">
+    Contract-less composition request handlers, also with full model binding support. These handlers do not need to declare an explicit interface and are discovered through assembly scanning.
+  </Card>
+</CardGroup>
+
+## Route matching
+
+ServiceComposer matches composition handlers to controller routes using the same route template system. Routes are matched case-insensitively by default. If your application requires case-sensitive matching, you can configure this through the composition options.
+
+<Tip>
+  Because ServiceComposer relies on ASP.NET Core's endpoint routing to match handlers to routes, any route constraints or defaults defined on the controller action are respected during handler matching.
+</Tip>
+
+## Typical use cases
+
+<Accordion title="Enriching a product page from multiple services">
+  A `ProductController` fetches core product data (name, description, price) from its own data store. A `InventoryHandler` and a `ReviewsHandler` registered with ServiceComposer add stock level and review summary to the same view model — all without modifying the controller.
+</Accordion>
+
+<Accordion title="Incremental migration from a monolith">
+  As functionality is extracted to separate services, composition handlers are added alongside the existing controller. The controller handles what has not yet been migrated; handlers cover what has been extracted. The Razor view does not change.
+</Accordion>
+
+<Accordion title="Leveraging Razor as a composition templating engine">
+  Teams that prefer Razor over returning raw JSON can keep their MVC views and routing intact while still sourcing parts of the view model from independent services through composition handlers.
+</Accordion>
+
+<Warning>
+  Composition over controllers requires MVC services to be registered. Make sure `builder.Services.AddControllersWithViews()` or `builder.Services.AddMvc()` is called before `AddViewModelComposition`.
+</Warning>

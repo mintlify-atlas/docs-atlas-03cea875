@@ -1,0 +1,147 @@
+---
+title: "Coordinating Handlers with Composition Events"
+sidebarTitle: "Events"
+description: "Use in-process composition events to coordinate between handlers during a request, enabling list composition and other cross-handler communication patterns."
+---
+
+Composition handlers run independently and are deliberately designed to be unaware of each other. However, some scenarios require coordination — the most common being the composition of lists. When building a page that shows a list of products, one handler might supply identifiers while another needs to enrich each item with additional data. Events provide a lightweight, in-process signalling mechanism that keeps handlers decoupled while still allowing them to react to each other's output.
+
+<Note>
+  Composing lists of composed elements (master-detail type outputs) is one of the primary motivations for the events API. Events are synchronous and in-memory — they are not serializable and do not cross process boundaries.
+</Note>
+
+## Defining an event
+
+Events are plain .NET types — classes or records. There are no base classes or interfaces to implement:
+
+```csharp
+public record AnEvent(string SomeValue);
+```
+
+## Publishing events
+
+A handler publishes an event by first obtaining the `ICompositionContext` from the request, then calling `RaiseEvent`:
+
+```csharp
+public class EventPublishingHandler : ICompositionRequestsHandler
+{
+    [HttpGet("/route-based-handler/{some-id}")]
+    public async Task Handle(HttpRequest request)
+    {
+        var context = request.GetCompositionContext();
+        await context.RaiseEvent(new AnEvent(SomeValue: "This is the value"));
+    }
+}
+```
+
+`RaiseEvent` is awaitable. All subscribers registered for the event type are invoked synchronously (in-process) before `RaiseEvent` returns.
+
+## Subscribing to events
+
+ServiceComposer provides two subscription APIs with different scopes.
+
+<Tabs>
+  <Tab title="Generic Event Handler">
+    Implement `ICompositionEventsHandler<TEvent>` to subscribe to an event across **all** routes. The assembly scanner discovers these classes at startup and registers them in the DI container as **transient** components — so they fully support constructor injection.
+
+    ```csharp
+    public class GenericEventHandler : ICompositionEventsHandler<AnEvent>
+    {
+        public Task Handle(AnEvent @event, HttpRequest request)
+        {
+            // handle the event
+            return Task.CompletedTask;
+        }
+    }
+    ```
+
+    This handler is invoked every time `AnEvent` is raised, regardless of which route is being handled.
+  </Tab>
+  <Tab title="Route-Based Subscriber">
+    Implement `ICompositionEventsSubscriber` to subscribe only when a **specific route** is matched. The class must also carry an `[Http*]` routing attribute; without one it will never be invoked.
+
+    ```csharp
+    public class RouteBasedEventHandler : ICompositionEventsSubscriber
+    {
+        [HttpGet("/route-based-handler/{some-id}")]
+        public void Subscribe(ICompositionEventsPublisher publisher)
+        {
+            publisher.Subscribe<AnEvent>((@event, request) =>
+            {
+                // handle the event
+                return Task.CompletedTask;
+            });
+        }
+    }
+    ```
+
+    At runtime, when an HTTP request matching the route pattern arrives, `Subscribe` is called, giving the class the opportunity to register its lambda handler. The registered lambda is then invoked whenever the subscribed event is raised during that request.
+  </Tab>
+</Tabs>
+
+## Interface contracts
+
+The `ICompositionEventsSubscriber` and `ICompositionEventsPublisher` interfaces are:
+
+```csharp
+public interface ICompositionEventsSubscriber
+{
+    void Subscribe(ICompositionEventsPublisher publisher);
+}
+
+public interface ICompositionEventsPublisher
+{
+    void Subscribe<TEvent>(CompositionEventHandler<TEvent> handler);
+}
+```
+
+## When to use which
+
+<CardGroup cols={2}>
+  <Card title="ICompositionEventsHandler&lt;TEvent&gt;" icon="globe">
+    **Use when:** the same event is handled identically across all routes. Discovery is automatic; the handler benefits from DI and can have scoped or transient dependencies injected via the constructor.
+  </Card>
+  <Card title="ICompositionEventsSubscriber" icon="filter">
+    **Use when:** the same event requires different behaviour depending on the current route (e.g. GET vs POST), or when you only want to react to the event on a subset of routes. The `[Http*]` attribute provides fine-grained control.
+  </Card>
+</CardGroup>
+
+<Tip>
+  If the same event is published during both a `GET` and a `POST` to different endpoints and your logic must differ, prefer `ICompositionEventsSubscriber` with separate `[HttpGet]` and `[HttpPost]` decorated classes rather than branching inside a generic handler.
+</Tip>
+
+## How it all fits together
+
+The following example shows the full flow: a publishing handler raises an event, and a route-scoped subscriber reacts to it, both targeting the same route:
+
+```csharp
+// 1. The event type
+public record AnEvent(string SomeValue);
+
+// 2. A handler that publishes the event
+public class EventPublishingHandler : ICompositionRequestsHandler
+{
+    [HttpGet("/route-based-handler/{some-id}")]
+    public async Task Handle(HttpRequest request)
+    {
+        var context = request.GetCompositionContext();
+        await context.RaiseEvent(new AnEvent(SomeValue: "This is the value"));
+    }
+}
+
+// 3. A route-scoped subscriber that reacts to it
+public class RouteBasedEventHandler : ICompositionEventsSubscriber
+{
+    [HttpGet("/route-based-handler/{some-id}")]
+    public void Subscribe(ICompositionEventsPublisher publisher)
+    {
+        publisher.Subscribe<AnEvent>((@event, request) =>
+        {
+            // handle the event
+            return Task.CompletedTask;
+        });
+    }
+}
+```
+
+Both classes are discovered automatically via assembly scanning — no manual registration is needed.

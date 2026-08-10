@@ -1,47 +1,213 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Quickstart: Build Your First ViewModel Composition in ASP.NET Core"
+sidebarTitle: "Quickstart"
+description: "Install ServiceComposer, write parallel composition handlers for Sales and Marketing services, and get a merged JSON response from a single gateway endpoint."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+This guide walks you from an empty project to a working ViewModel Composition gateway in about five minutes. You will create two independent composition handlers — one for a Sales service and one for a Marketing service — wire them into an ASP.NET Core gateway, and observe the merged JSON response that a client receives from a single HTTP request. No shared database, no client-side merging, no service coupling.
 
 ## Prerequisites
 
-Before you begin, you must have:
+Before starting, make sure you have:
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+- **.NET 10** or later installed ([download here](https://dotnet.microsoft.com/download))
+- An ASP.NET Core web application project to act as the API gateway (a minimal API project works perfectly)
+- Basic familiarity with ASP.NET Core and the `dotnet` CLI
 
-## Get started
+---
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
 
-    ```bash
-    npm install your-package
-    ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+### Install the NuGet Package
 
-    ```bash
-    your-cli init
-    ```
-  </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+Add `ServiceComposer.AspNetCore` to your gateway project:
 
-    ```bash
-    your-cli start
-    ```
-  </Step>
-</Steps>
+```bash
+dotnet add package ServiceComposer.AspNetCore
+```
+
+This single package contains everything the gateway needs: the composition pipeline, the assembly scanner, and the endpoint routing integration.
+
+<Note>
+  Composition handler projects — the class libraries that each service ships — also reference this package to access `ICompositionRequestsHandler` and `GetComposedResponseModel()`. The package is a shared contract, not just a gateway-side dependency.
+</Note>
+
+### Configure the Gateway in Program.cs
+
+Open (or create) your gateway's `Program.cs` and register ServiceComposer with two calls:
+
+```csharp
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using ServiceComposer.AspNetCore;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddRouting();
+builder.Services.AddViewModelComposition();
+
+var app = builder.Build();
+app.MapCompositionHandlers();
+app.Run();
+```
+
+That's all the gateway project needs:
+
+- **`AddViewModelComposition()`** — registers the ServiceComposer services and sets up the assembly scanner
+- **`MapCompositionHandlers()`** — discovers all `ICompositionRequestsHandler` implementations in loaded assemblies and maps them as endpoints
+
+ServiceComposer scans at startup — there is no manual handler registration and no route configuration in `Program.cs`.
+
+### Write the Sales Composition Handler
+
+Create a class library project for the Sales service's composition handlers (e.g. `Sales.ViewModelComposition`). Add a package reference to `ServiceComposer.AspNetCore`, then create the handler class:
+
+```csharp
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using ServiceComposer.AspNetCore;
+
+public class SalesProductInfo : ICompositionRequestsHandler
+{
+    [HttpGet("/product/{id}")]
+    public Task Handle(HttpRequest request)
+    {
+        var vm = request.GetComposedResponseModel();
+
+        //retrieve product details from the sales database or service
+        vm.ProductId = request.HttpContext.GetRouteValue("id").ToString();
+        vm.ProductPrice = 100;
+
+        return Task.CompletedTask;
+    }
+}
+```
+
+Key points about this handler:
+
+- It implements `ICompositionRequestsHandler`, which requires a single `Task Handle(HttpRequest request)` method
+- The `[HttpGet("/product/{id}")]` attribute tells ServiceComposer which route and HTTP verb this handler responds to
+- `request.GetComposedResponseModel()` returns the shared `dynamic` view model for this request
+- The handler writes only the properties it owns: `ProductId` and `ProductPrice`
+
+### Write the Marketing Composition Handler
+
+Create a second class library (e.g. `Marketing.ViewModelComposition`) with its own handler:
+
+```csharp
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using ServiceComposer.AspNetCore;
+
+public class MarketingProductInfo : ICompositionRequestsHandler
+{
+    [HttpGet("/product/{id}")]
+    public Task Handle(HttpRequest request)
+    {
+        var vm = request.GetComposedResponseModel();
+
+        //retrieve product details from the marketing database or service
+        vm.ProductName = "Sample product";
+        vm.ProductDescription = "This is a sample product";
+        
+        return Task.CompletedTask;
+    }
+}
+```
+
+This handler targets the same route — `/product/{id}` — but it is completely independent of `SalesProductInfo`. Neither class imports nor references the other. Each service evolves its handler in isolation.
+
+<Warning>
+  Each service should write to distinct, non-overlapping properties on the view model. When two handlers run in parallel and both write to the same property, the result is a data race and the output is unpredictable. Assign unique property names per service.
+</Warning>
+
+### Reference the Handler Assemblies from the Gateway
+
+ServiceComposer's assembly scanner only discovers handlers in assemblies that are actually loaded by the gateway process. Add project references to both handler class libraries from the gateway `.csproj`:
+
+```xml
+<!-- In the gateway .csproj -->
+<ItemGroup>
+  <ProjectReference Include="..\Sales.ViewModelComposition\Sales.ViewModelComposition.csproj" />
+  <ProjectReference Include="..\Marketing.ViewModelComposition\Marketing.ViewModelComposition.csproj" />
+</ItemGroup>
+```
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+  In production, composition handler class libraries are typically distributed as NuGet packages rather than project references. The gateway project simply references the packages, and the scanner picks up all handlers at startup without any further configuration.
 </Tip>
+
+### Run the Gateway and Test
+
+Start the gateway:
+
+```bash
+dotnet run
+```
+
+Issue a GET request to the composition endpoint:
+
+```bash
+curl http://localhost:5000/product/1
+```
+
+The response is a single, merged JSON object combining properties from both handlers:
+
+```json
+{
+  "productId": "1",
+  "productPrice": 100,
+  "productName": "Sample product",
+  "productDescription": "This is a sample product"
+}
+```
+
+The client made one request. No client-side merging happened. Neither handler knew about the other.
+
+</Steps>
+
+## How It Works
+
+When a request arrives at a composition endpoint, ServiceComposer executes the following pipeline:
+
+1. **Resolve handlers** — all `ICompositionRequestsHandler` implementations registered for the matching route and HTTP verb are resolved from the DI container
+2. **Run in parallel** — all `Handle()` methods are invoked concurrently via `Task.WhenAll`, so handler latency does not compound
+3. **Shared view model** — every handler in the same request receives the same `dynamic` object from `GetComposedResponseModel()`; each writes its own properties onto it
+4. **Serialize and return** — once all handlers complete, ServiceComposer serializes the composed view model (using `System.Text.Json` by default) and writes it to the HTTP response
+
+This architecture means that **adding a new service never requires changing an existing handler**. You create a new handler class library, reference it from the gateway, and it is automatically incorporated into the composition for every route it targets.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Composition Handlers"
+    icon="puzzle-piece"
+    href="/guides/composition-handlers"
+  >
+    Explore advanced handler patterns: contract-less handlers, composition over MVC controllers, and custom HTTP status codes.
+  </Card>
+  <Card
+    title="Events Between Handlers"
+    icon="bolt"
+    href="/guides/events"
+  >
+    Learn how handlers can publish and subscribe to in-request events to coordinate complex compositions such as assembling lists.
+  </Card>
+  <Card
+    title="Model Binding"
+    icon="input-text"
+    href="/guides/model-binding"
+  >
+    Bind route values, query strings, and request bodies to strongly typed C# models inside your composition handlers using ASP.NET Core Model Binding.
+  </Card>
+  <Card
+    title="Strongly Typed View Models"
+    icon="code"
+    href="/guides/view-model-factory"
+  >
+    Replace the default dynamic view model with a concrete C# class using a view model factory, enabling compile-time safety across handlers.
+  </Card>
+</CardGroup>

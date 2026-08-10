@@ -1,0 +1,133 @@
+---
+title: "Migrating ServiceComposer.AspNetCore from v1.x to v2.0"
+sidebarTitle: "v1 → v2"
+description: "Full v1.x to v2.0 migration: new ASP.NET Core endpoints API, renamed composition interfaces, ICompositionContext retrieval, write support, route matching."
+---
+
+Version 2.0.0 is a significant release that modernises ServiceComposer's integration with ASP.NET Core. The legacy `RunCompositionGateway` host API, route-builder extension points, and all v1 composition interfaces have been replaced with first-class ASP.NET Core endpoint routing and a new, consistent handler API. Follow the steps below to bring your application up to date.
+
+<Warning>
+  Version 2.0.0 removes support for `IHandleRequests`, `IPublishCompositionEvents`, `ISubscribeToCompositionEvents`, `IHandleRequestsErrors`, and the `IInterceptRoutes.Matches` method. All of these must be replaced before upgrading.
+</Warning>
+
+<Steps>
+
+  <Step title="Update target frameworks">
+    Starting with v2.0.0, `ServiceComposer.AspNetCore` targets only **net6.0** and **net7.0**. Ensure your project targets one of these frameworks before proceeding.
+  </Step>
+
+  <Step title="Replace RunCompositionGateway with MapCompositionHandlers">
+    The `RunCompositionGateway` API is deprecated. Replace it with explicit ASP.NET Core endpoint configuration using `UseRouting` and `UseEndpoints`:
+
+    ```csharp
+    public void Configure(IApplicationBuilder app, ILoggerFactory loggerFactory)
+    {
+        app.UseRouting();
+        app.UseEndpoints(builder => builder.MapCompositionHandlers());
+    }
+    ```
+
+    <Note>
+      Extending `IRouteBuilder` to map custom routes is no longer supported. Use routing attributes on composition handlers instead (see the steps below).
+    </Note>
+  </Step>
+
+  <Step title="Replace IHandleRequests with ICompositionRequestsHandler">
+    The `IHandleRequests` interface has been replaced by `ICompositionRequestsHandler`. Implement the new interface and annotate the handler method with an HTTP routing attribute (`HttpGet`, `HttpPost`, etc.) in place of the old `IInterceptRoutes.Matches` method:
+
+    ```csharp
+    public class SampleHandler : ICompositionRequestsHandler
+    {
+        [HttpGet("/sample/{id}")]
+        public Task Handle(HttpRequest request)
+        {
+            return Task.CompletedTask;
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Replace ISubscribeToCompositionEvents with ICompositionEventsSubscriber">
+    The `ISubscribeToCompositionEvents` interface has been replaced by `ICompositionEventsSubscriber`. Implement the new interface and use routing attributes to declare which routes the subscriber participates in:
+
+    ```csharp
+    public class SamplePublisher : ICompositionEventsSubscriber
+    {
+        [HttpGet("/sample/{id}")]
+        public void Subscribe(ICompositionEventsPublisher publisher)
+        {
+            // Use the publisher to subscribe to published events
+            publisher.Subscribe<SampleEvent>((evt, httpRequest) =>
+            {
+                // Handle the event
+                return Task.CompletedTask;
+            });
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Replace IHandleRequestsErrors with ICompositionErrorsHandler">
+    The `IHandleRequestsErrors` interface has been replaced by `ICompositionErrorsHandler`:
+
+    ```csharp
+    public class SampleErrorHandler : ICompositionErrorsHandler
+    {
+        public Task OnRequestError(HttpRequest request, Exception ex)
+        {
+            return Task.CompletedTask;
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Update ICompositionContext usage">
+    `DynamicViewModel` no longer implements `ICompositionContext`. Retrieve the composition context from the current `HttpRequest`:
+
+    ```csharp
+    var context = request.GetCompositionContext();
+    ```
+
+    To raise an event, use the composition context:
+
+    ```csharp
+    await context.RaiseEvent(new AnEvent());
+    ```
+
+    To access the current request identifier:
+
+    ```csharp
+    var requestId = context.RequestId;
+    ```
+  </Step>
+
+  <Step title="Enable write support (POST, PUT, PATCH, DELETE)">
+    By default, ServiceComposer v2.0.0 responds only to HTTP `GET` requests. To handle write requests, opt in via configuration:
+
+    ```csharp
+    public void ConfigureServices(IServiceCollection services)
+    {
+        services.AddViewModelComposition(options => options.EnableWriteSupport());
+    }
+    ```
+
+    <Note>
+      In v2.1.0 write support became enabled by default. If you are upgrading directly to v2.1.0 or later, you no longer need to call `EnableWriteSupport()`.
+    </Note>
+  </Step>
+
+  <Step title="Review route matching case sensitivity">
+    When using composition over controllers, route matching is now **case insensitive by default**. To restore the previous case-sensitive behaviour, configure it explicitly:
+
+    ```csharp
+    public void ConfigureServices(IServiceCollection services)
+    {
+        services.AddViewModelComposition(config =>
+        {
+            config.EnableCompositionOverControllers(useCaseInsensitiveRouteMatching: false);
+        });
+    }
+    ```
+  </Step>
+
+</Steps>

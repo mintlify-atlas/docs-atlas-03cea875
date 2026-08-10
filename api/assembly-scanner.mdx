@@ -1,0 +1,151 @@
+---
+title: "AssemblyScanner: Auto-Discovery of Composition Handlers"
+sidebarTitle: "Assembly Scanner"
+description: "Enable or disable ServiceComposer's assembly scanner, configure directory search depth, and register path-based filters to include or exclude assemblies."
+---
+
+`AssemblyScanner` drives ServiceComposer's automatic handler discovery at application startup. When enabled (the default), it loads every `*.dll` and `*.exe` file it can find — from the currently loaded `AppDomain` assemblies, the application base directory, and the `TRUSTED_PLATFORM_ASSEMBLIES` list — and then reflects over the types in those assemblies to register composition components into the DI container.
+
+The scanner recognises the following interfaces and attributes and registers matching types automatically:
+
+| Interface / Attribute | Registered as |
+|---|---|
+| `ICompositionRequestsHandler` | Transient composition handler |
+| `ICompositionEventsSubscriber` | Transient composition handler |
+| `ICompositionEventsHandler<T>` | Transient event handler |
+| `IViewModelFactory` | Transient global ViewModel factory |
+| `IEndpointScopedViewModelFactory` | Transient endpoint-scoped factory |
+| `ICompositionRequestFilter` / `ICompositionRequestFilter<T>` | Transient request filter |
+| `IViewModelPreviewHandler` | Transient preview handler |
+| `IViewModelCompositionOptionsCustomization` | Instantiated at startup to customize `ViewModelCompositionOptions` |
+
+The `AssemblyScanner` instance is exposed as the `AssemblyScanner` property on `ViewModelCompositionOptions` and is configured during the `AddViewModelComposition` callback.
+
+---
+
+## Properties
+
+### IsEnabled
+
+```csharp
+public bool IsEnabled { get; private set; }
+```
+
+`true` when the scanner will run at startup (the default); `false` after `Disable()` has been called. Read-only from outside the class — use `Disable()` to change the value.
+
+### DirectorySearchOptions
+
+```csharp
+public SearchOption DirectorySearchOptions { get; set; }
+```
+
+Controls whether the file-system scan of `AppContext.BaseDirectory` searches only the top-level directory or recurses into subdirectories.
+
+<ParamField path="DirectorySearchOptions" type="System.IO.SearchOption">
+  `SearchOption.TopDirectoryOnly` (default) — only the base directory is searched.
+  `SearchOption.AllDirectories` — all subdirectories are also searched.
+</ParamField>
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.AssemblyScanner.DirectorySearchOptions = SearchOption.AllDirectories;
+});
+```
+
+---
+
+## Methods
+
+### Disable
+
+```csharp
+public void Disable()
+```
+
+Turns off the assembly scanner entirely. When disabled, no automatic type discovery takes place; you must manually register every composition handler using `ViewModelCompositionOptions.RegisterCompositionHandler<T>()` or `AddTypesRegistrationHandler`.
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.AssemblyScanner.Disable();
+
+    // Register handlers explicitly
+    options.RegisterCompositionHandler<ProductDetailsHandler>();
+    options.RegisterCompositionHandler<PricingHandler>();
+});
+```
+
+### AddAssemblyFilter
+
+```csharp
+public void AddAssemblyFilter(Func<string, FilterResults> filter)
+```
+
+Appends a filter delegate to the scanner's filter chain. The delegate receives the full file-system path of each candidate assembly and returns `FilterResults.Include` to allow it or `FilterResults.Exclude` to skip it. All registered filters must return `Include` for an assembly to be loaded; a single `Exclude` from any filter causes the assembly to be skipped.
+
+<ParamField path="filter" type="Func<string, FilterResults>" required>
+  A delegate that receives the assembly's full path and returns
+  `FilterResults.Include` or `FilterResults.Exclude`.
+</ParamField>
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    // Only scan assemblies whose file name starts with "MyApp."
+    options.AssemblyScanner.AddAssemblyFilter(path =>
+        System.IO.Path.GetFileName(path).StartsWith("MyApp.")
+            ? AssemblyScanner.FilterResults.Include
+            : AssemblyScanner.FilterResults.Exclude);
+});
+```
+
+Multiple filters can be combined:
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.AssemblyScanner.AddAssemblyFilter(path =>
+        path.Contains("Legacy")
+            ? AssemblyScanner.FilterResults.Exclude
+            : AssemblyScanner.FilterResults.Include);
+
+    options.AssemblyScanner.AddAssemblyFilter(path =>
+        path.Contains("Tests")
+            ? AssemblyScanner.FilterResults.Exclude
+            : AssemblyScanner.FilterResults.Include);
+});
+```
+
+---
+
+## FilterResults Enum
+
+```csharp
+public enum FilterResults
+{
+    Exclude = 0,
+    Include = 1
+}
+```
+
+Return value of an `AddAssemblyFilter` delegate.
+
+| Value | Integer | Meaning |
+|---|---|---|
+| `Exclude` | `0` | Skip this assembly; do not load or reflect over it. |
+| `Include` | `1` | Allow this assembly to be loaded and scanned. |
+
+---
+
+## How scanning works
+
+At the end of `AddViewModelComposition`, the scanner performs the following steps:
+
+1. Iterates over every assembly already loaded into `AppDomain.CurrentDomain`.
+2. Searches `AppContext.BaseDirectory` for `*.dll` and `*.exe` files using `DirectorySearchOptions`.
+3. Searches the `TRUSTED_PLATFORM_ASSEMBLIES` list (present in single-file and trimmed deployments).
+4. For each candidate path, validates it is a .NET managed assembly and is not a Microsoft runtime assembly (using a public-key-token check). Invalid or runtime assemblies are silently skipped.
+5. Applies all registered filters; any `Exclude` result drops the assembly.
+6. Loads qualifying assemblies and reflects over all public non-abstract types.
+7. Invokes every `IViewModelCompositionOptionsCustomization` found, then runs each registered `typesRegistrationHandler` against the filtered type list.

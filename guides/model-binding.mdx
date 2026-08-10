@@ -1,0 +1,198 @@
+---
+title: "Model Binding in ServiceComposer Composition Handlers"
+sidebarTitle: "Model Binding"
+description: "Bind request body, route values, query strings, and form data in composition handlers using raw access, Bind<T>, TryBind<T>, or declarative Bind* attributes."
+---
+
+Composition handlers receive the full `HttpRequest` object and can access incoming data in several ways — from reading the raw request body as a stream, to leveraging ASP.NET Core's model binding infrastructure for strongly typed binding. ServiceComposer also provides declarative `Bind*` attributes that let you declare what you need without writing imperative binding code, and an experimental named-arguments API for retrieving bound values from the composition context.
+
+## Raw access to request data
+
+The simplest approach is to read directly from the `HttpRequest`. This requires no additional configuration.
+
+<Tabs>
+  <Tab title="Request Body">
+    Read the body as a string and parse it manually:
+
+    ```csharp
+    [HttpPost("/sample/{id}")]
+    public async Task Handle(HttpRequest request)
+    {
+        request.Body.Position = 0;
+        using var reader = new StreamReader(request.Body, Encoding.UTF8, leaveOpen: true);
+        var body = await reader.ReadToEndAsync();
+        var content = JsonNode.Parse(body);
+
+        //use the content object instance as needed
+    }
+    ```
+
+    Setting `Position = 0` is required because ServiceComposer enables body buffering so that multiple handlers can read the same body.
+  </Tab>
+  <Tab title="Route Data">
+    Access route values via `GetRouteData()`:
+
+    ```csharp
+    [HttpPost("/sample/{id}")]
+    public Task Handle(HttpRequest request)
+    {
+        var routeData = request.HttpContext.GetRouteData();
+        var id = int.Parse(routeData.Values["id"].ToString());
+
+        //use the id value as needed
+
+        return Task.CompletedTask;
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## ASP.NET Core model binding
+
+_Available since v1.9.0_
+
+To use ASP.NET Core's model binding engine you must register MVC components. Add `AddControllers()` (or any other MVC variant) alongside `AddViewModelComposition()`:
+
+```csharp
+builder.Services.AddViewModelComposition();
+builder.Services.AddControllers();
+```
+
+<Note>
+  If your application already uses MVC, Razor Pages, or controllers, model binding is already available and no additional configuration is needed.
+</Note>
+
+### Defining binding models
+
+Define a body model and a composite request model using the standard ASP.NET binding attributes:
+
+<CodeGroup>
+  ```csharp BodyModel.cs
+  class BodyModel
+  {
+      public string AString { get; set; }
+  }
+  ```
+
+  ```csharp RequestModel.cs
+  class RequestModel
+  {
+      [FromRoute(Name = "id")] public int Id { get; set; }
+      [FromBody] public BodyModel Body { get; set; }
+  }
+  ```
+</CodeGroup>
+
+Property names marked with `[FromRoute]` or `[FromQuery]` must match the route parameter names or query string key names. The class names themselves are irrelevant.
+
+### `Bind<T>` — bind and use immediately
+
+Call `request.Bind<T>()` to bind the incoming request to a model in one step:
+
+```csharp
+[HttpPost("/sample/{id}")]
+public async Task Handle(HttpRequest request)
+{
+    var requestModel = await request.Bind<RequestModel>();
+    var body = requestModel.Body;
+    var aString = body.AString;
+    var id = requestModel.Id;
+
+    //use values as needed
+}
+```
+
+### `TryBind<T>` — bind with model state access
+
+_Available since v2.2.0_
+
+`TryBind<T>` returns a tuple with the bound model, a flag indicating whether the model was set, and the `ModelStateDictionary` for inspecting binding errors:
+
+```csharp
+[HttpPost("/sample/{id}")]
+public async Task Handle(HttpRequest request)
+{
+    var (model, isModelSet, modelState) = await request.TryBind<RequestModel>();
+    //use values as needed
+}
+```
+
+The `isModelSet` boolean distinguishes between a model binder that found no value and one that explicitly bound `null`.
+
+## Declarative model binding
+
+_Available since v4.1.0_
+
+Instead of calling `Bind`/`TryBind` imperatively, you can declare the models you need directly on the handler method using `Bind*` attributes. ServiceComposer resolves them before invoking `Handle` and makes the results available via the arguments API:
+
+```csharp
+[HttpPost("/sample/{id}")]
+[BindFromBody<BodyModel>]
+[BindFromRoute<int>(routeValueKey: "id")]
+public Task Handle(HttpRequest request)
+{
+    return Task.CompletedTask;
+}
+```
+
+### Available binding attributes
+
+<CardGroup cols={2}>
+  <Card title="BindFromBody&lt;T&gt;" icon="file">
+    Binds type `T` from the request body payload.
+  </Card>
+  <Card title="BindFromRoute&lt;T&gt;" icon="route">
+    Binds type `T` from the route value identified by `routeValueKey`.
+  </Card>
+  <Card title="BindFromQuery&lt;T&gt;" icon="magnifying-glass">
+    Binds type `T` from the query string parameter identified by `queryParameterName`.
+  </Card>
+  <Card title="BindFromForm&lt;T&gt;" icon="table">
+    Binds type `T` from the form fields collection. If `formFieldName` is specified, only that field is used as the binding source.
+  </Card>
+  <Card title="BindFromServices&lt;T&gt;" icon="plug">
+    Resolves type `T` from the DI container. The `parameterName` argument identifies the argument in the composition context.
+  </Card>
+  <Card title="Bind&lt;T&gt;" icon="layer-group">
+    Binds type `T` from multiple sources. Each property on `T` can specify its own source using `[FromBody]`, `[FromRoute]`, etc.
+  </Card>
+</CardGroup>
+
+## Accessing bound values — the arguments API
+
+_Experimental API (SC0001)_
+
+Once models are declared with `Bind*` attributes, retrieve them from the composition context using `GetArguments`:
+
+```csharp
+var ctx = request.GetCompositionContext();
+var arguments = ctx.GetArguments(this);
+var findValueByType = arguments.Argument<BodyModel>();
+var findValueByTypeAndName = arguments.Argument<int>(name: "id");
+var findValueByTypeAndSource = arguments.Argument<int>(bindingSource: BindingSource.Header);
+var findValueByTypeSourceAndName = arguments.Argument<string>(name: "user", bindingSource: BindingSource.Query);
+```
+
+Arguments are **segregated by component** — `GetArguments(this)` scopes the lookup to the calling handler. Only instances of `ICompositionRequestsHandler`, `ICompositionEventsSubscriber`, and `ICompositionEventsHandler<T>` can be passed as the `owner` argument.
+
+<Warning>
+  `GetArguments` is decorated with the `[Experimental]` attribute and raises compiler warning `SC0001`. The API is subject to change in future releases. Suppress the warning consciously with `#pragma warning disable SC0001` when you choose to use it.
+</Warning>
+
+## Contract-less handlers and model binding
+
+When using [contract-less composition handlers](/guides/composition-handlers#contract-less-composition-handlers), model binding is declared through method parameter attributes and the source generator emits the correct `Bind*` attributes automatically. `[FromServices]` parameters are resolved from DI; other parameters follow standard ASP.NET binding conventions:
+
+```csharp
+[CompositionHandler]
+class SampleCompositionHandlerWithServices
+{
+    [HttpGet("/sample/{id}")]
+    public Task SampleMethod(int id, [FromServices] IMyService myService)
+    {
+        return Task.CompletedTask;
+    }
+}
+```
+
+The generated wrapper wires up `[BindFromRoute<int>("id")]` and `[BindFromServices<IMyService>("myService")]` automatically, keeping the user-written class free of infrastructure concerns.

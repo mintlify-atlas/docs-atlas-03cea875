@@ -1,0 +1,47 @@
+---
+title: "Migrating ServiceComposer.AspNetCore from v3.x to v4.0"
+sidebarTitle: "v3 → v4"
+description: "v3.x to v4.0 upgrade: Newtonsoft.Json removed, System.Text.Json adopted, ExpandoObject replaces DynamicObject, and serialization options API updated."
+---
+
+Version 4.0.0 removes the dependency on `Newtonsoft.Json` and replaces it with the built-in `System.Text.Json`. This delivers a leaner dependency graph and aligns ServiceComposer with the standard ASP.NET Core serialisation stack. The change also necessitates a switch in the default view model type, because `System.Text.Json` cannot serialize `DynamicObject`.
+
+<Warning>
+  The `Newtonsoft.Json` dependency has been **removed** in v4.0.0. Any code that relied on Newtonsoft-specific serialization behaviour, `JsonSerializerSettings`, or `DynamicObject` view model merging will need to be updated.
+</Warning>
+
+<Steps>
+
+  <Step title="Remove Newtonsoft.Json dependency">
+    ServiceComposer no longer depends on `Newtonsoft.Json`. If your project references it solely to configure ServiceComposer serialisation, you can remove the package reference. If other parts of your application still require Newtonsoft, keep the reference but remove any ServiceComposer-specific configuration that relied on it.
+  </Step>
+
+  <Step title="Adjust for ExpandoObject default view models">
+    `System.Text.Json` does not support serializing types that inherit from `DynamicObject`. The default view model has therefore changed from a custom `DynamicObject` subclass to `ExpandoObject`.
+
+    <Note>
+      This change should have no impact on most user code, because all previously-supported view model features (raising events, accessing request IDs, etc.) were already moved to `ICompositionContext` in [v3](/upgrade/2x-to-3x).
+    </Note>
+
+    The `DynamicViewModel.Merge(dynamic)` method is **no longer supported**. If your handlers relied on merging two view models, refactor that logic to populate the `ExpandoObject` view model directly via the composition context.
+  </Step>
+
+  <Step title="Update custom serialization options">
+    If you were using `UseCustomJsonSerializerSettings` to supply a `JsonSerializerSettings` instance (Newtonsoft), update the call to supply a `JsonSerializerOptions` instance (System.Text.Json) instead:
+
+    ```csharp
+    public void ConfigureServices(IServiceCollection services)
+    {
+        services.AddViewModelComposition(options =>
+        {
+            options.UseCustomJsonSerializerSettings(new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                WriteIndented = false
+            });
+        });
+    }
+    ```
+  </Step>
+
+</Steps>

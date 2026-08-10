@@ -1,0 +1,148 @@
+---
+title: "Control JSON Response Serialization in ServiceComposer"
+sidebarTitle: "Response Serialization"
+description: "Configure camel or pascal casing, per-request JSON serializer settings, and ASP.NET Core output formatters for ServiceComposer composed responses."
+---
+
+ServiceComposer serializes composed responses using `System.Text.Json` and exposes three complementary mechanisms for controlling how that output looks: a built-in casing convention (switchable per-request via an HTTP header), a default casing override at startup, fully custom `JsonSerializerOptions` per request, and the ability to delegate serialization entirely to ASP.NET Core's output formatter pipeline. Each mechanism builds on the previous, so you can adopt as much or as little as your API contract requires.
+
+## Response casing
+
+By default, ServiceComposer serializes responses using **camel case** — a C# property named `SampleProperty` appears in the JSON as `sampleProperty`.
+
+Consumers can request a different casing for a specific call by sending the custom `Accept-Casing` HTTP header:
+
+| Header value    | Casing applied  |
+|-----------------|-----------------|
+| `casing/camel`  | Camel case (default) |
+| `casing/pascal` | Pascal case     |
+
+### Camel case serializer settings
+
+When camel casing is active, ServiceComposer builds the following `JsonSerializerOptions`:
+
+```csharp
+var settings = new JsonSerializerOptions()
+{
+    // System.Text.Json requires both properties to be
+    // set to properly format serialized responses
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
+};
+```
+
+### Pascal case serializer settings
+
+When pascal casing is active, a plain `JsonSerializerOptions` instance is used (no naming policy, which corresponds to pascal/default .NET naming):
+
+```csharp
+var settings = new JsonSerializerOptions();
+```
+
+## Setting a default casing at startup
+
+_Available starting with v1.8.0_
+
+If the majority of your clients expect pascal case, you can flip the default so that requests without an `Accept-Casing` header are serialized in pascal case. The `Accept-Casing` header is still respected when present.
+
+```csharp
+builder.Services.AddRouting();
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.DefaultResponseCasing = ResponseCasing.PascalCase;
+});
+```
+
+`ResponseCasing` is an enum with two members:
+
+| Member       | Value |
+|--------------|-------|
+| `CamelCase`  | `0` (default) |
+| `PascalCase` | `1` |
+
+## Custom JSON serializer settings
+
+_Available starting with v1.8.0_
+
+For complete control over serialization — adding converters, changing number handling, enabling comments, etc. — supply a factory function via `UseCustomJsonSerializerSettings`. ServiceComposer calls your function for every response it needs to serialize, passing the current `HttpRequest` so you can adapt settings to the incoming request if needed.
+
+```csharp
+builder.Services.AddRouting();
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.UseCustomJsonSerializerSettings(_ =>
+    {
+        return new JsonSerializerOptions()
+        {
+            // customize options as needed
+        };
+    });
+});
+```
+
+<Warning>
+  When you supply a custom settings factory you own the entire `JsonSerializerOptions` object. If you still want to honour the `Accept-Casing` header, you must inspect it in your factory and set `PropertyNamingPolicy` and `DictionaryKeyPolicy` accordingly.
+</Warning>
+
+<Note>
+  `UseCustomJsonSerializerSettings` and `DefaultResponseCasing` are ignored when `UseOutputFormatters` is set to `true`. ServiceComposer logs a warning at startup if both are configured simultaneously.
+</Note>
+
+## Output formatters
+
+_Available starting with v1.9.0_
+
+Enabling output formatters delegates response serialization to the ASP.NET Core MVC formatter pipeline. This unlocks content negotiation, Newtonsoft Json.NET support, and any other formatter registered with MVC.
+
+<Steps>
+  <Step title="Enable output formatters">
+    Set `UseOutputFormatters` to `true` in `AddViewModelComposition`:
+
+    ```csharp
+    builder.Services.AddViewModelComposition(options =>
+    {
+        options.ResponseSerialization.UseOutputFormatters = true;
+    });
+    builder.Services.AddControllers();
+    ```
+  </Step>
+
+  <Step title="Register MVC services">
+    At least one of the following MVC service registrations must be present:
+
+    - `AddControllers()`
+    - `AddControllersAndViews()`
+    - `AddMvc()`
+    - `AddRazorPages()`
+  </Step>
+</Steps>
+
+### Using Newtonsoft Json.NET as the output formatter
+
+Add the `Microsoft.AspNetCore.Mvc.NewtonsoftJson` NuGet package, then chain `AddNewtonsoftJson()`:
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.UseOutputFormatters = true;
+});
+builder.Services.AddControllers()
+    .AddNewtonsoftJson();
+```
+
+## Choosing the right approach
+
+<CardGroup cols={2}>
+  <Card title="Accept-Casing header" icon="arrows-left-right">
+    Let individual consumers choose camel or pascal casing per request. No configuration needed — works out of the box.
+  </Card>
+  <Card title="DefaultResponseCasing" icon="pen-to-square">
+    Change the server-side default when most clients expect pascal case. Consumers can still override with the header.
+  </Card>
+  <Card title="UseCustomJsonSerializerSettings" icon="gear">
+    Need custom converters, enum handling, or other `JsonSerializerOptions` tweaks? Supply a per-request factory function. Available since v1.8.0.
+  </Card>
+  <Card title="UseOutputFormatters" icon="plug">
+    Need full MVC content negotiation or Newtonsoft Json.NET? Delegate serialization to the MVC formatter pipeline. Available since v1.9.0.
+  </Card>
+</CardGroup>

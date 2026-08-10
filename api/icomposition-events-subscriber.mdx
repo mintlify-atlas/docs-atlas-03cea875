@@ -1,0 +1,125 @@
+---
+title: "ICompositionEventsSubscriber Interface Reference"
+sidebarTitle: "ICompositionEventsSubscriber"
+description: "Route-scoped event subscription for ServiceComposer.AspNetCore. Subscribe to composition events using lambdas, activated only on the routes you decorate."
+---
+
+`ICompositionEventsSubscriber` provides fine-grained, route-scoped event handling within the ServiceComposer pipeline. Unlike `ICompositionEventsHandler<TEvent>` — which is invoked globally regardless of route — an `ICompositionEventsSubscriber` is only activated on routes that match its HTTP method and route template attributes. This makes it the right choice whenever you need event reactions that are tightly scoped to a particular endpoint.
+
+Implementations are discovered by the assembly scanner, registered as **transient** services, and called during the composition lifecycle to register their lambda-based subscriptions before the composition handlers run.
+
+## Namespace
+
+`ServiceComposer.AspNetCore`
+
+## Interface definition
+
+```csharp
+public interface ICompositionEventsSubscriber
+{
+    void Subscribe(ICompositionEventsPublisher publisher);
+}
+```
+
+## Related interface: ICompositionEventsPublisher
+
+`ICompositionEventsPublisher` is injected into `Subscribe` by the pipeline. It exposes one method:
+
+```csharp
+public interface ICompositionEventsPublisher
+{
+    void Subscribe<TEvent>(CompositionEventHandler<TEvent> handler);
+}
+```
+
+Use `publisher.Subscribe<TEvent>(handler)` to register a `CompositionEventHandler<TEvent>` delegate that will be invoked when any composition handler raises `TEvent` on the matched route.
+
+## Related delegate type
+
+```csharp
+public delegate Task CompositionEventHandler<in TEvent>(TEvent @event, HttpRequest httpRequest);
+```
+
+## Methods
+
+### Subscribe
+
+Called once per matched request, before composition handlers execute. Register one or more event handlers by calling `publisher.Subscribe<TEvent>`.
+
+<ParamField path="publisher" type="ICompositionEventsPublisher" required>
+  The event publisher scoped to the current composition request and route. Call `publisher.Subscribe<TEvent>(handler)` for each event type this subscriber wants to handle on the matched route.
+</ParamField>
+
+**Returns** `void`.
+
+## Route binding
+
+Decorate the implementing class (or the `Subscribe` method) with standard ASP.NET Core routing attributes — `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpDelete]` — to declare the route(s) this subscriber should be active on. The assembly scanner reads these attributes and maps the subscriber to the appropriate composition endpoints.
+
+<Warning>
+  An `ICompositionEventsSubscriber` without a route attribute will **not** be associated with any endpoint and will never be called. Always annotate the class or method with at least one HTTP method attribute.
+</Warning>
+
+## Usage example
+
+The following example shows a subscriber that is active only on `GET /route-based-handler/{some-id}`. When `AnEvent` is raised by any handler on that route, the lambda receives it and writes to the ViewModel.
+
+```csharp
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
+using ServiceComposer.AspNetCore;
+
+public class RouteBasedEventHandler : ICompositionEventsSubscriber
+{
+    [HttpGet("/route-based-handler/{some-id}")]
+    public void Subscribe(ICompositionEventsPublisher publisher)
+    {
+        publisher.Subscribe<AnEvent>((@event, request) =>
+        {
+            var vm = request.GetComposedResponseModel();
+            vm.EventValue = @event.SomeValue;
+            return Task.CompletedTask;
+        });
+    }
+}
+```
+
+To publish the event that this subscriber handles, a request handler calls `RaiseEvent` on the same route:
+
+```csharp
+public class EventPublishingHandler : ICompositionRequestsHandler
+{
+    [HttpGet("/route-based-handler/{some-id}")]
+    public async Task Handle(HttpRequest request)
+    {
+        var context = request.GetCompositionContext();
+        await context.RaiseEvent(new AnEvent(SomeValue: "This is the value"));
+    }
+}
+```
+
+## Choosing between ICompositionEventsSubscriber and ICompositionEventsHandler
+
+| Concern | `ICompositionEventsSubscriber` | `ICompositionEventsHandler<TEvent>` |
+|---|---|---|
+| Route scope | Specific routes only | All routes |
+| Registration style | Lambda delegate | Class-based |
+| Multiple event types | Multiple `Subscribe<T>` calls in one method | One class per event type |
+| Typical use case | Tightly coupled route logic | Cross-cutting concerns |
+
+## DI registration
+
+The assembly scanner discovers and registers `ICompositionEventsSubscriber` implementations automatically as **transient** services when `AddViewModelComposition` is called:
+
+```csharp
+builder.Services.AddViewModelComposition();
+```
+
+Explicit registration is also supported:
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.RegisterCompositionHandler<RouteBasedEventHandler>();
+});
+```

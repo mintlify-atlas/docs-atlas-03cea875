@@ -1,0 +1,161 @@
+{
+  "projectType": "framework",
+  "projectName": "ServiceComposer",
+  "projectDescription": "An ASP.NET Core ViewModel Composition Gateway that lets independent services each contribute a slice of data to a single merged HTTP response, without coupling services to one another.",
+  "theme": "luma",
+  "primaryColor": "#c15e1b",
+  "lightColor": "#f4b56f",
+  "darkColor": "#d6dcdf",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "guides/composition-handlers",
+              "guides/events",
+              "guides/view-model-factory",
+              "guides/model-binding"
+            ]
+          },
+          {
+            "group": "Advanced Features",
+            "pages": [
+              "guides/scatter-gather",
+              "guides/composition-filters",
+              "guides/endpoint-filters",
+              "guides/composition-over-controllers",
+              "guides/authentication-authorization",
+              "guides/thread-safety"
+            ]
+          },
+          {
+            "group": "Configuration & Serialization",
+            "pages": [
+              "guides/options-customizations",
+              "guides/response-serialization",
+              "guides/action-results",
+              "guides/open-telemetry"
+            ]
+          },
+          {
+            "group": "Migration",
+            "pages": [
+              "upgrade/overview",
+              "upgrade/1x-to-2x",
+              "upgrade/2x-to-3x",
+              "upgrade/3x-to-4x",
+              "upgrade/4x-to-5x"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Interfaces",
+            "pages": [
+              "api/icomposition-requests-handler",
+              "api/icomposition-events-handler",
+              "api/icomposition-events-subscriber",
+              "api/icomposition-context",
+              "api/iview-model-factory",
+              "api/icomposition-request-filter"
+            ]
+          },
+          {
+            "group": "Extensions & Options",
+            "pages": [
+              "api/service-collection-extensions",
+              "api/endpoints-extensions",
+              "api/viewmodel-composition-options",
+              "api/response-serialization-options",
+              "api/assembly-scanner"
+            ]
+          },
+          {
+            "group": "Scatter/Gather",
+            "pages": [
+              "api/scatter-gather-overview",
+              "api/http-gatherer",
+              "api/scatter-gather-options"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "ViewModel Composition: multiple independent handlers each contribute properties to a single merged JSON response",
+    "Parallel handler execution via Task.WhenAll — handlers from different services run concurrently",
+    "Assembly scanning: handlers discovered automatically from loaded assemblies at startup",
+    "Scatter/Gather: fan-out HTTP requests to downstream services and merge results",
+    "In-process events: handlers coordinate within a single request without coupling",
+    "Strongly typed view models via IViewModelFactory and IEndpointScopedViewModelFactory",
+    "Declarative model binding with [BindFromBody<T>], [BindFromRoute<T>], [BindFromQuery<T>] attributes",
+    "Contract-less composition handlers using [CompositionHandler] attribute and source generation",
+    "Composition filters (ICompositionRequestFilter) and ASP.NET Core endpoint filters",
+    "Composition over Controllers: add composition to existing MVC controllers",
+    "OpenTelemetry integration with ActivitySource for tracing",
+    "Response serialization control: camel/pascal casing, custom JsonSerializerOptions, output formatters"
+  ],
+  "publicApiSurface": [
+    "ICompositionRequestsHandler.Handle(HttpRequest)",
+    "ICompositionEventsHandler<TEvent>.Handle(TEvent, HttpRequest)",
+    "ICompositionEventsSubscriber.Subscribe(ICompositionEventsPublisher)",
+    "ICompositionEventsPublisher.Subscribe<TEvent>(CompositionEventHandler<TEvent>)",
+    "ICompositionContext.RaiseEvent<TEvent>(TEvent)",
+    "ICompositionContext.GetArguments(owner)",
+    "IViewModelFactory.CreateViewModel(HttpContext, ICompositionContext)",
+    "IEndpointScopedViewModelFactory",
+    "IViewModelCompositionOptionsCustomization.Customize(ViewModelCompositionOptions)",
+    "ICompositionRequestFilter.InvokeAsync(CompositionRequestFilterContext, CompositionRequestFilterDelegate)",
+    "ICompositionRequestFilter<T>",
+    "ICompositionErrorsHandler.OnRequestError(HttpRequest, Exception)",
+    "IViewModelPreviewHandler.Preview(HttpRequest)",
+    "IGatherer.Gather(HttpContext)",
+    "IAggregator.Add(IEnumerable<object>) / Aggregate()",
+    "ServiceCollectionExtensions.AddViewModelComposition(IServiceCollection, Action<ViewModelCompositionOptions>)",
+    "EndpointsExtensions.MapCompositionHandlers(IEndpointRouteBuilder)",
+    "ScatterGatherServiceCollectionExtensions.AddScatterGather(IServiceCollection, Action<ScatterGatherConfiguration>)",
+    "ScatterGatherEndpointBuilderExtensions.MapScatterGather(IEndpointRouteBuilder, string, ScatterGatherOptions)",
+    "ScatterGatherEndpointBuilderExtensions.MapScatterGather(IEndpointRouteBuilder, IConfiguration, Action<string, ScatterGatherOptions>)",
+    "HttpRequestExtensions.GetComposedResponseModel(HttpRequest)",
+    "HttpRequestExtensions.GetComposedResponseModel<T>(HttpRequest)",
+    "HttpRequestExtensions.GetCompositionContext(HttpRequest)",
+    "HttpRequestExtensions.SetActionResult(HttpRequest, ActionResult)",
+    "HttpRequestModelBinderExtension.Bind<T>(HttpRequest)",
+    "HttpRequestModelBinderExtension.TryBind<T>(HttpRequest)",
+    "ViewModelCompositionOptions.AssemblyScanner",
+    "ViewModelCompositionOptions.ResponseSerialization",
+    "ViewModelCompositionOptions.EnableCompositionOverControllers()",
+    "ViewModelCompositionOptions.DisableWriteSupport()",
+    "ViewModelCompositionOptions.RegisterCompositionHandler<T>()",
+    "ViewModelCompositionOptions.RegisterGlobalViewModelFactory<T>()",
+    "ViewModelCompositionOptions.RegisterEndpointScopedViewModelFactory<T>()",
+    "ViewModelCompositionOptions.AddServicesConfigurationHandler(Type, Action<Type, IServiceCollection>)",
+    "ResponseSerializationOptions.DefaultResponseCasing",
+    "ResponseSerializationOptions.UseOutputFormatters",
+    "ResponseSerializationOptions.UseCustomJsonSerializerSettings(Func<HttpRequest, JsonSerializerOptions>)",
+    "AssemblyScanner.AddAssemblyFilter(Func<string, FilterResults>)",
+    "AssemblyScanner.Disable()",
+    "CompositionHandlerAttribute",
+    "BindAttribute<T>", "BindFromBodyAttribute<T>", "BindFromRouteAttribute<T>", "BindFromQueryAttribute<T>", "BindFromFormAttribute<T>", "BindFromServicesAttribute<T>",
+    "CompositionTelemetry.ViewModelCompositionSourceName",
+    "CompositionTelemetry.ScatterGatherSourceName",
+    "HttpGatherer",
+    "Gatherer<T>",
+    "ScatterGatherOptions",
+    "ScatterGatherConfiguration.AddGathererFactory(string, Func<IConfigurationSection, IServiceProvider, IGatherer>)"
+  ]
+}

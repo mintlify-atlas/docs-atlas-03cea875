@@ -1,0 +1,162 @@
+---
+title: "Trace ServiceComposer Requests with OpenTelemetry Spans"
+sidebarTitle: "OpenTelemetry"
+description: "Wire up distributed tracing for ServiceComposer via System.Diagnostics.ActivitySource — covers ViewModel Composition and Scatter/Gather activity sources."
+---
+
+ServiceComposer emits distributed traces using `System.Diagnostics.ActivitySource`, the built-in .NET tracing API. Because `ActivitySource` ships with the runtime, **no extra NuGet packages are required in your handler libraries** — traces are emitted automatically once the host application wires up the OpenTelemetry SDK. Two independent activity sources are provided, one per feature, so you can opt into only what you use.
+
+## Activity sources
+
+| Feature | Activity source name |
+|---|---|
+| ViewModel Composition | `ServiceComposer.AspNetCore.ViewModelComposition` |
+| Scatter/Gather | `ServiceComposer.AspNetCore.ScatterGather` |
+
+The constants live in `CompositionTelemetry`:
+
+```csharp
+public static class CompositionTelemetry
+{
+    public const string ViewModelCompositionSourceName = "ServiceComposer.AspNetCore.ViewModelComposition";
+    public const string ScatterGatherSourceName        = "ServiceComposer.AspNetCore.ScatterGather";
+    // ...
+}
+```
+
+## Setup
+
+Add the `OpenTelemetry.Extensions.Hosting` NuGet package to your host project, then register the desired source(s) in the OpenTelemetry tracing pipeline.
+
+<Tabs>
+  <Tab title="ViewModel Composition only">
+    ```csharp
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(b => b
+            .AddSource("ServiceComposer.AspNetCore.ViewModelComposition"));
+    ```
+  </Tab>
+  <Tab title="Scatter/Gather only">
+    ```csharp
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(b => b
+            .AddSource("ServiceComposer.AspNetCore.ScatterGather"));
+    ```
+  </Tab>
+  <Tab title="Both sources (wildcard)">
+    `AddSource` accepts `*` as a wildcard suffix, so both sources can be registered in a single call:
+
+    ```csharp
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(b => b
+            .AddSource("ServiceComposer.AspNetCore.*"));
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  The wildcard form `ServiceComposer.AspNetCore.*` is the most future-proof option. Any new activity sources that ServiceComposer adds in later releases will be captured automatically.
+</Tip>
+
+## What gets traced
+
+### ViewModel Composition spans
+
+Each `ICompositionRequestsHandler` execution produces a child span of the ASP.NET Core HTTP server span.
+
+<CardGroup cols={2}>
+  <Card title="composition.handler span" icon="bolt">
+    **Operation name:** `composition.handler`  
+    **Display name:** Fully qualified handler type name
+
+    | Tag | Value |
+    |---|---|
+    | `composition.handler.type` | Fully qualified handler type name |
+    | `composition.handler.namespace` | Handler namespace |
+  </Card>
+  <Card title="composition.event span" icon="envelope">
+    **Operation name:** `composition.event`  
+    **Display name:** Fully qualified event type name
+
+    Emitted when a handler raises an event via `context.RaiseEvent<TEvent>()`. Appears as a child of the raising handler's span.
+
+    | Tag | Value |
+    |---|---|
+    | `composition.event.type` | Fully qualified event type name |
+    | `composition.event.namespace` | Event namespace |
+  </Card>
+</CardGroup>
+
+The span names and tag keys as defined in `CompositionTelemetry`:
+
+```csharp
+public static class Spans
+{
+    public const string Handler  = "composition.handler";
+    public const string Event    = "composition.event";
+    public const string Gatherer = "scatter-gather.gatherer";
+}
+
+public static class Tags
+{
+    public const string HandlerType       = "composition.handler.type";
+    public const string HandlerNamespace  = "composition.handler.namespace";
+    public const string EventType         = "composition.event.type";
+    public const string EventNamespace    = "composition.event.namespace";
+    public const string GathererKey       = "scatter_gather.gatherer.key";
+}
+```
+
+### Scatter/Gather spans
+
+Each `IGatherer` execution produces a child span of the ASP.NET Core HTTP server span.
+
+| Field | Value |
+|---|---|
+| Operation name | `scatter-gather.gatherer` |
+| Display name | Gatherer key |
+| `scatter_gather.gatherer.key` | The gatherer key |
+
+### Error spans
+
+When any handler, event handler, or gatherer throws an unhandled exception, ServiceComposer sets `ActivityStatusCode.Error` on the span and adds the following tags, plus an `exception` event following the [OpenTelemetry exception semantic conventions](https://opentelemetry.io/docs/reference/specification/trace/semantic_conventions/exceptions/):
+
+| Tag | Value |
+|---|---|
+| `otel.status_code` | `"error"` |
+| `otel.status_description` | Exception message |
+
+## Complete example
+
+The following shows a typical `Program.cs` that registers both ServiceComposer and the OpenTelemetry tracing pipeline with an OTLP exporter:
+
+```csharp
+using OpenTelemetry;
+using OpenTelemetry.Trace;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddViewModelComposition();
+builder.Services.AddControllers();
+builder.Services.AddRouting();
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(b => b
+        .AddSource("ServiceComposer.AspNetCore.*")
+        .AddAspNetCoreInstrumentation()
+        .AddOtlpExporter());
+
+var app = builder.Build();
+app.UseRouting();
+app.UseEndpoints(endpoints =>
+{
+    endpoints.MapCompositionHandlers();
+    endpoints.MapControllers();
+});
+
+app.Run();
+```
+
+<Note>
+  The `AddAspNetCoreInstrumentation()` call is optional but recommended — it creates the root HTTP server span that composition and gatherer spans attach to as children, giving you the full request trace tree.
+</Note>

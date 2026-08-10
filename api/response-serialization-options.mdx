@@ -1,0 +1,124 @@
+---
+title: "ResponseSerializationOptions and ResponseCasing Enum"
+sidebarTitle: "Serialization Options"
+description: "Set JSON property casing, use MVC output formatters, or supply per-request JsonSerializerOptions for composed responses. Includes the Accept-Casing header."
+---
+
+`ResponseSerializationOptions` governs how ServiceComposer serializes the assembled ViewModel before writing it to the HTTP response. It is exposed as the `ResponseSerialization` property on `ViewModelCompositionOptions` and is configured inside the `AddViewModelComposition` callback. The options cover three concerns: the default letter casing applied to JSON property names, whether MVC's output formatter pipeline should handle serialization (enabling content negotiation), and a hook for supplying fully custom `JsonSerializerOptions` on a per-request basis.
+
+An additional mechanism for per-request casing control is available through the `Accept-Casing` HTTP request header, which overrides `DefaultResponseCasing` without any code changes.
+
+---
+
+## ResponseSerializationOptions
+
+Class in the `ServiceComposer.AspNetCore` namespace. Accessed via `ViewModelCompositionOptions.ResponseSerialization`.
+
+### DefaultResponseCasing
+
+```csharp
+public ResponseCasing DefaultResponseCasing { get; set; }
+```
+
+Sets the JSON property naming convention applied to all composed responses when output formatters are not in use. Defaults to `ResponseCasing.CamelCase`.
+
+<ParamField path="DefaultResponseCasing" type="ResponseCasing">
+  `ResponseCasing.CamelCase` (default) or `ResponseCasing.PascalCase`.
+</ParamField>
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.DefaultResponseCasing = ResponseCasing.PascalCase;
+});
+```
+
+### UseOutputFormatters
+
+```csharp
+public bool UseOutputFormatters { get; set; }
+```
+
+When `true`, ServiceComposer delegates response writing to the MVC output formatter pipeline, enabling full content negotiation driven by the `Accept` header (JSON, XML, etc.). MVC services must be registered — call `services.AddControllers()` or equivalent — before enabling this option.
+
+Defaults to `false`. When set to `true` alongside a non-default `DefaultResponseCasing` or a custom `JsonSerializerOptions`, a warning is logged at startup because formatter-based serialization ignores those settings.
+
+<ParamField path="UseOutputFormatters" type="bool">
+  `true` to use MVC output formatters; `false` (default) to use the built-in JSON writer.
+</ParamField>
+
+```csharp
+builder.Services.AddControllers();
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.UseOutputFormatters = true;
+});
+```
+
+### UseCustomJsonSerializerSettings
+
+```csharp
+public void UseCustomJsonSerializerSettings(
+    Func<HttpRequest, JsonSerializerOptions> jsonSerializerSettingsConfig)
+```
+
+Registers a per-request factory that produces a `JsonSerializerOptions` instance. The factory receives the current `HttpRequest`, which lets you inspect headers, route values, or any other request data to vary serialization per caller.
+
+Has no effect when `UseOutputFormatters` is `true` (a warning is logged in that case).
+
+<ParamField path="jsonSerializerSettingsConfig" type="Func<HttpRequest, JsonSerializerOptions>" required>
+  A delegate that receives the current `HttpRequest` and returns the
+  `JsonSerializerOptions` to use for that response.
+</ParamField>
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.ResponseSerialization.UseCustomJsonSerializerSettings(request =>
+    {
+        var serializerOptions = new JsonSerializerOptions
+        {
+            WriteIndented = request.Headers.ContainsKey("X-Pretty-Print")
+        };
+        serializerOptions.Converters.Add(new JsonStringEnumConverter());
+        return serializerOptions;
+    });
+});
+```
+
+---
+
+## ResponseCasing Enum
+
+```csharp
+public enum ResponseCasing
+{
+    CamelCase = 0,
+    PascalCase = 1
+}
+```
+
+Controls the letter casing convention applied to JSON property names in composed responses.
+
+| Value | Integer | Description |
+|---|---|---|
+| `CamelCase` | `0` | Property names begin with a lowercase letter (`productName`). This is the default. |
+| `PascalCase` | `1` | Property names begin with an uppercase letter (`ProductName`). |
+
+---
+
+## Per-request casing with Accept-Casing
+
+Clients can override `DefaultResponseCasing` on a per-request basis by including the `Accept-Casing` HTTP header. ServiceComposer reads this header and applies the specified casing for that response without any code changes in the handlers.
+
+| Header value | Applied casing |
+|---|---|
+| `casing/camel` | `ResponseCasing.CamelCase` |
+| `casing/pascal` | `ResponseCasing.PascalCase` |
+
+```http
+GET /api/products/42
+Accept-Casing: casing/pascal
+```
+
+The response JSON will use PascalCase property names regardless of the server-side `DefaultResponseCasing` setting.

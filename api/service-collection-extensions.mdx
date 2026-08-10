@@ -1,0 +1,224 @@
+---
+title: "ServiceCollectionExtensions, HttpRequest & Model Binding"
+sidebarTitle: "Service Registration"
+description: "Register the ViewModel Composition pipeline, read composed response models, get the composition context, and bind request data to typed models via MVC."
+---
+
+`ServiceCollectionExtensions` is the entry point for adding ServiceComposer to an ASP.NET Core application. Call one of its `AddViewModelComposition` overloads inside `ConfigureServices` (or the `WebApplicationBuilder.Services` equivalent) to register the composition engine and all its internal services. Once the DI container is built, the companion extension methods on `HttpRequest` give composition handlers convenient access to the assembled ViewModel, the current composition context, and MVC model binding.
+
+---
+
+## ServiceCollectionExtensions
+
+Static class in the `ServiceComposer.AspNetCore` namespace.
+
+### AddViewModelComposition
+
+**Overload 1 — defaults only**
+
+```csharp
+public static void AddViewModelComposition(
+    this IServiceCollection services,
+    IConfiguration? configuration = null)
+```
+
+Registers the ViewModel Composition pipeline with all default settings. The assembly scanner is enabled and will auto-discover composition handlers on startup.
+
+<ParamField path="services" type="IServiceCollection" required>
+  The application service collection.
+</ParamField>
+<ParamField path="configuration" type="IConfiguration" optional>
+  The application configuration root. Pass this when you need to read `IConfiguration`
+  inside a `ViewModelCompositionOptions` customization or custom handler. Accessing
+  `ViewModelCompositionOptions.Configuration` without supplying this value throws an exception.
+</ParamField>
+
+**Overload 2 — with options callback**
+
+```csharp
+public static void AddViewModelComposition(
+    this IServiceCollection services,
+    Action<ViewModelCompositionOptions> config,
+    IConfiguration? configuration = null)
+```
+
+Registers the pipeline and immediately invokes `config` with a `ViewModelCompositionOptions` instance, allowing fine-grained control over assembly scanning, serialization, write support, and handler registration.
+
+<ParamField path="services" type="IServiceCollection" required>
+  The application service collection.
+</ParamField>
+<ParamField path="config" type="Action<ViewModelCompositionOptions>" required>
+  Delegate that receives a `ViewModelCompositionOptions` to configure the pipeline.
+</ParamField>
+<ParamField path="configuration" type="IConfiguration" optional>
+  The application configuration root. Required if `ViewModelCompositionOptions.Configuration`
+  will be accessed at runtime.
+</ParamField>
+
+**Minimal setup**
+
+```csharp
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddRouting();
+builder.Services.AddViewModelComposition();
+
+var app = builder.Build();
+app.MapCompositionHandlers();
+app.Run();
+```
+
+**Setup with options**
+
+```csharp
+builder.Services.AddViewModelComposition(options =>
+{
+    options.AssemblyScanner.Disable();
+    options.RegisterCompositionHandler<MyProductHandler>();
+    options.ResponseSerialization.DefaultResponseCasing = ResponseCasing.PascalCase;
+}, builder.Configuration);
+```
+
+---
+
+## HttpRequestExtensions
+
+Static class in the `ServiceComposer.AspNetCore` namespace. These extension methods are called from within composition handlers after the ViewModel has been assembled.
+
+### GetComposedResponseModel
+
+```csharp
+public static dynamic GetComposedResponseModel(this HttpRequest request)
+```
+
+Returns the composed response ViewModel stored in `HttpContext.Items` as a `dynamic` object. Use this when the ViewModel type is not known statically.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+
+**Returns** `dynamic` — the composed ViewModel, or `null` if none has been set yet.
+
+### GetComposedResponseModel&lt;T&gt;
+
+```csharp
+public static T GetComposedResponseModel<T>(this HttpRequest request) where T : class
+```
+
+Returns the composed ViewModel cast to `T`. Throws `InvalidCastException` if the stored ViewModel cannot be cast, which typically means the registered `IViewModelFactory` does not produce instances of `T`.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+
+**Type parameter** `T` — the expected ViewModel type; must be a reference type.
+
+**Returns** `T` — the strongly typed ViewModel.
+
+```csharp
+public class ProductCompositionHandler : ICompositionRequestsHandler
+{
+    [HttpGet("/api/products/{id}")]
+    public async Task Handle(HttpRequest request)
+    {
+        var vm = request.GetComposedResponseModel<ProductViewModel>();
+        vm.ProductName = "Widget";
+    }
+}
+```
+
+### GetCompositionContext
+
+```csharp
+public static ICompositionContext GetCompositionContext(this HttpRequest request)
+```
+
+Returns the `ICompositionContext` for the current request, which exposes the request ID and event-raising capabilities.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+
+**Returns** `ICompositionContext`.
+
+### SetActionResult
+
+```csharp
+public static void SetActionResult(this HttpRequest request, ActionResult actionResult)
+```
+
+Stores a custom `ActionResult` that ServiceComposer will use as the HTTP response instead of the serialized ViewModel. Useful for returning redirect or error responses from a handler.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+<ParamField path="actionResult" type="ActionResult" required>
+  The `ActionResult` to return. Only the first call per request takes effect.
+</ParamField>
+
+```csharp
+request.SetActionResult(new NotFoundResult());
+```
+
+---
+
+## HttpRequestModelBinderExtension
+
+Static class in the `ServiceComposer.AspNetCore` namespace. Provides MVC model binding inside composition handlers without requiring a controller.
+
+### Bind&lt;T&gt;
+
+```csharp
+public static async Task<T> Bind<T>(this HttpRequest request) where T : new()
+```
+
+Binds the incoming request data (route values, query string, body, form) to a new instance of `T` using the MVC model binding pipeline. Returns the bound model directly.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+
+**Type parameter** `T` — the model type. Must have a public parameterless constructor.
+
+**Returns** `Task<T>` — the bound model.
+
+```csharp
+[HttpPost("/api/orders")]
+public async Task Handle(HttpRequest request)
+{
+    var order = await request.Bind<OrderModel>();
+    // use order.CustomerId, order.Items, etc.
+}
+```
+
+### TryBind&lt;T&gt;
+
+```csharp
+public static Task<(T Model, bool IsModelSet, ModelStateDictionary ModelState)>
+    TryBind<T>(this HttpRequest request) where T : new()
+```
+
+Attempts to bind the request to `T` and returns a tuple with the model, a flag indicating whether binding succeeded, and the `ModelStateDictionary` for validation error inspection.
+
+<ParamField path="request" type="HttpRequest" required>
+  The current HTTP request.
+</ParamField>
+
+**Type parameter** `T` — the model type. Must have a public parameterless constructor.
+
+**Returns** `Task<(T Model, bool IsModelSet, ModelStateDictionary ModelState)>`.
+
+```csharp
+[HttpPost("/api/orders")]
+public async Task Handle(HttpRequest request)
+{
+    var (model, isSet, modelState) = await request.TryBind<OrderModel>();
+    if (!isSet || !modelState.IsValid)
+    {
+        request.SetActionResult(new BadRequestObjectResult(modelState));
+        return;
+    }
+    // proceed with model
+}
+```
+
+> **Note:** Model binding requires MVC services to be registered. Call `services.AddControllers()` (or one of its variants) before `AddViewModelComposition`.
